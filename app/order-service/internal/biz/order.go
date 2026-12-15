@@ -42,15 +42,39 @@ type OrderRepo interface {
 	ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*Order, int64, error)
 }
 
+// BikeInfo 跨服务拉取的车辆摘要
+type BikeInfo struct {
+	BikeNo string
+	Status int32
+}
+
+// BikeClient bike-service gRPC 客户端接口（data 层实现；nil 表示未配置、跳过跨服务调用）
+type BikeClient interface {
+	GetBike(ctx context.Context, bikeNo string) (*BikeInfo, error)
+	SetBikeStatus(ctx context.Context, bikeNo string, status int32) error
+}
+
+// PaymentClient payment-service gRPC 客户端接口
+type PaymentClient interface {
+	CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (paymentID int64, payParams string, err error)
+}
+
 // OrderUseCase 订单用例
 type OrderUseCase struct {
-	repo OrderRepo
-	log  *log.Helper
+	repo    OrderRepo
+	bike    BikeClient    // 可为 nil（弱依赖）
+	payment PaymentClient // 可为 nil（弱依赖）
+	log     *log.Helper
 }
 
 // NewOrderUseCase 构造用例
-func NewOrderUseCase(repo OrderRepo, logger log.Logger) *OrderUseCase {
-	return &OrderUseCase{repo: repo, log: log.NewHelper(log.With(logger, "module", "biz/order"))}
+func NewOrderUseCase(repo OrderRepo, bike BikeClient, payment PaymentClient, logger log.Logger) *OrderUseCase {
+	return &OrderUseCase{
+		repo:    repo,
+		bike:    bike,
+		payment: payment,
+		log:     log.NewHelper(log.With(logger, "module", "biz/order")),
+	}
 }
 
 // 计费规则（骨架占位）：起步价 150 分（含 15 分钟），之后每 15 分钟 100 分
@@ -71,10 +95,20 @@ func CalculateFee(minutes int64) int64 {
 	return BaseFeeCent + units*unitFeeCent
 }
 
-// Create 开锁骑行后创建订单
+// Create 开锁骑行后创建订单；通过 gRPC 向 bike-service 校验车辆可用性
 func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string, lat, lng float64) (*Order, error) {
 	if userID <= 0 || bikeNo == "" {
 		return nil, errors.BadRequest("user_id and bike_no are required")
+	}
+	// 跨服务校验车辆（未配置 bike-service 时跳过，便于单服务联调）
+	if uc.bike != nil {
+		info, err := uc.bike.GetBike(ctx, bikeNo)
+		if err != nil {
+			return nil, errors.BadRequest("bike %s unavailable: %v", bikeNo, err)
+		}
+		if info.Status != 0 { // 0=可骑行，其余状态拒绝开单
+			return nil, errors.BadRequest("bike %s is not idle (status=%d)", bikeNo, info.Status)
+		}
 	}
 	o := &Order{
 		ID:             idgen.Next(),
@@ -87,6 +121,12 @@ func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string,
 	}
 	if err := uc.repo.Save(ctx, o); err != nil {
 		return nil, errors.Internal("save order: %v", err)
+	}
+	// 通知 bike-service 进入骑行中状态
+	if uc.bike != nil {
+		if err := uc.bike.SetBikeStatus(ctx, bikeNo, 1); err != nil {
+			uc.log.WithContext(ctx).Warnf("grpc set bike %s riding: %v", bikeNo, err)
+		}
 	}
 	uc.log.WithContext(ctx).Infof("order created, id=%d user=%d bike=%s", o.ID, userID, bikeNo)
 	return o, nil
@@ -121,6 +161,20 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, lat, lng float64) 
 	o.FeeCent = CalculateFee(o.DurationMinutes)
 	if err := uc.repo.Update(ctx, o); err != nil {
 		return nil, errors.Internal("finish order: %v", err)
+	}
+	// 跨服务收尾：通知 bike-service 车辆恢复可骑行 + 向 payment-service 创建支付单（均为弱依赖，失败仅记日志）
+	if uc.bike != nil {
+		if err := uc.bike.SetBikeStatus(ctx, o.BikeNo, 0); err != nil {
+			uc.log.WithContext(ctx).Warnf("grpc set bike %s idle: %v", o.BikeNo, err)
+		}
+	}
+	if uc.payment != nil && o.FeeCent > 0 {
+		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", o.FeeCent)
+		if err != nil {
+			uc.log.WithContext(ctx).Errorf("grpc create payment for order %d: %v", o.ID, err)
+		} else {
+			uc.log.WithContext(ctx).Infof("payment %d created for order %d (fee=%d)", payID, o.ID, o.FeeCent)
+		}
 	}
 	uc.log.WithContext(ctx).Infof("order finished, id=%d fee=%d", o.ID, o.FeeCent)
 	return o, nil

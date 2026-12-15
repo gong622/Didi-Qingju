@@ -104,6 +104,25 @@ curl -X POST http://127.0.0.1:8100/api/v1/auth/login \
 
 `miniapp/` 为原生微信小程序骨架：用微信开发者工具导入该目录即可编译预览。HTTP 基址与高德 Key 在 `miniapp/config/env.js` 中配置；请求统一走 `services/request.js`（自动带 token）。页面与后端接口的联调逻辑为占位，待业务迭代填充。
 
+## 服务间 gRPC 通信
+
+服务间调用统一走 gRPC：**biz 层定义客户端接口，data 层用 `kratos grpc.DialInsecure` 实现，地址来自配置 `clients` 段**（空地址表示未启用该依赖，业务自动降级跳过，便于单服务联调）。
+
+当前已接通：order-service 作为骑行编排方
+- 开单前经 gRPC 调 bike-service 校验车辆存在且可骑行，成功后通知其置为「骑行中」
+- 还车后经 gRPC 通知 bike-service 恢复「可骑行」，并调 payment-service 自动创建支付单（mock 渠道）
+
+鉴权约定：HTTP 面向用户需 `Authorization: Bearer <JWT>`；**服务间 gRPC 内网调用免鉴权**（`pkg/auth.InternalGRPCSkip`）。
+
+```yaml
+# app/order-service/configs/config.yaml
+clients:
+  bike_addr: "127.0.0.1:9101"
+  payment_addr: "127.0.0.1:9103"
+```
+
+新增跨服务依赖的模式：在目标服务 proto 增加 RPC → 依赖方 `internal/data/grpc.go` 加客户端实现 → biz 层注入接口 → 配置填地址。
+
 ## 数据库迁移
 
 ```bash

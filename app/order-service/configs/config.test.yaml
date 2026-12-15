@@ -4,3 +4,7 @@ data:
     source: "root:root123@tcp(qingju-mysql:3306)/qingju_order?charset=utf8mb4&parseTime=True&loc=Local"
   redis:
     addr: "qingju-redis:6379"
+
+clients:
+  bike_addr: "bike-service:9101"
+  payment_addr: "payment-service:9103"

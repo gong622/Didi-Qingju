@@ -24,7 +24,7 @@ type PaymentPO struct {
 	Status        int32
 	TransactionID string `gorm:"size:64"`
 	CreatedAt     time.Time
-	PaidAt        time.Time
+	PaidAt        *time.Time // 支付完成时间；未支付为 NULL（避免零值 time.Time 写库报错）
 	UpdatedAt     time.Time
 }
 
@@ -75,7 +75,7 @@ func NewPaymentRepo(data *Data) biz.PaymentRepo {
 }
 
 func toPaymentPO(p *biz.Payment) *PaymentPO {
-	return &PaymentPO{
+	po := &PaymentPO{
 		ID:            p.ID,
 		OrderID:       p.OrderID,
 		UserID:        p.UserID,
@@ -84,12 +84,15 @@ func toPaymentPO(p *biz.Payment) *PaymentPO {
 		Status:        p.Status,
 		TransactionID: p.TransactionID,
 		CreatedAt:     p.CreatedAt,
-		PaidAt:        p.PaidAt,
 	}
+	if !p.PaidAt.IsZero() {
+		po.PaidAt = &p.PaidAt
+	}
+	return po
 }
 
 func toPayment(po *PaymentPO) *biz.Payment {
-	return &biz.Payment{
+	p := &biz.Payment{
 		ID:            po.ID,
 		OrderID:       po.OrderID,
 		UserID:        po.UserID,
@@ -98,8 +101,11 @@ func toPayment(po *PaymentPO) *biz.Payment {
 		Status:        po.Status,
 		TransactionID: po.TransactionID,
 		CreatedAt:     po.CreatedAt,
-		PaidAt:        po.PaidAt,
 	}
+	if po.PaidAt != nil {
+		p.PaidAt = *po.PaidAt
+	}
+	return p
 }
 
 func (r *paymentRepository) Save(ctx context.Context, p *biz.Payment) error {

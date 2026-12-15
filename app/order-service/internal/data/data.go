@@ -25,7 +25,7 @@ type OrderPO struct {
 	EndLatitude     float64
 	EndLongitude    float64
 	StartTime       time.Time
-	EndTime         time.Time
+	EndTime         *time.Time // 骑行结束时间；未完成为 NULL（避免零值 time.Time 写库报错）
 	DurationMinutes int64
 	FeeCent         int64
 	CreatedAt       time.Time
@@ -79,7 +79,7 @@ func NewOrderRepo(data *Data) biz.OrderRepo {
 }
 
 func toOrderPO(o *biz.Order) *OrderPO {
-	return &OrderPO{
+	po := &OrderPO{
 		ID:              o.ID,
 		UserID:          o.UserID,
 		BikeNo:          o.BikeNo,
@@ -89,14 +89,17 @@ func toOrderPO(o *biz.Order) *OrderPO {
 		EndLatitude:     o.EndLatitude,
 		EndLongitude:    o.EndLongitude,
 		StartTime:       o.StartTime,
-		EndTime:         o.EndTime,
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
 	}
+	if !o.EndTime.IsZero() {
+		po.EndTime = &o.EndTime
+	}
+	return po
 }
 
 func toOrder(po *OrderPO) *biz.Order {
-	return &biz.Order{
+	o := &biz.Order{
 		ID:              po.ID,
 		UserID:          po.UserID,
 		BikeNo:          po.BikeNo,
@@ -106,10 +109,13 @@ func toOrder(po *OrderPO) *biz.Order {
 		EndLatitude:     po.EndLatitude,
 		EndLongitude:    po.EndLongitude,
 		StartTime:       po.StartTime,
-		EndTime:         po.EndTime,
 		DurationMinutes: po.DurationMinutes,
 		FeeCent:         po.FeeCent,
 	}
+	if po.EndTime != nil {
+		o.EndTime = *po.EndTime
+	}
+	return o
 }
 
 func (r *orderRepository) Save(ctx context.Context, o *biz.Order) error {

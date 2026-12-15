@@ -1,0 +1,74 @@
+// gRPC 跨服务客户端实现：将 biz 层的 BikeClient / PaymentClient 接口对接到真实 gRPC 服务。
+// 地址来自配置 clients.*；为空表示未启用该依赖（返回 nil，业务层自动跳过跨服务调用）。
+package data
+
+import (
+	"context"
+
+	kratosgrpc "github.com/go-kratos/kratos/v2/transport/grpc"
+
+	bikev1 "qingju-bike/api/bike/v1"
+	paymentv1 "qingju-bike/api/payment/v1"
+	"qingju-bike/app/order-service/internal/biz"
+)
+
+// NewBikeClient 连接 bike-service gRPC；addr 为空返回 (nil, cleanup, nil)。
+func NewBikeClient(ctx context.Context, addr string) (biz.BikeClient, func(), error) {
+	if addr == "" {
+		return nil, func() {}, nil
+	}
+	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return &grpcBikeClient{client: bikev1.NewBikeServiceClient(conn)}, func() { _ = conn.Close() }, nil
+}
+
+type grpcBikeClient struct {
+	client bikev1.BikeServiceClient
+}
+
+func (c *grpcBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeInfo, error) {
+	b, err := c.client.GetBike(ctx, &bikev1.GetBikeRequest{BikeNo: bikeNo})
+	if err != nil {
+		return nil, err
+	}
+	return &biz.BikeInfo{BikeNo: b.BikeNo, Status: b.Status}, nil
+}
+
+func (c *grpcBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, status int32) error {
+	_, err := c.client.ReportBikeStatus(ctx, &bikev1.ReportBikeStatusRequest{
+		BikeNo: bikeNo,
+		Status: status,
+	})
+	return err
+}
+
+// NewPaymentClient 连接 payment-service gRPC；addr 为空返回 (nil, cleanup, nil)。
+func NewPaymentClient(ctx context.Context, addr string) (biz.PaymentClient, func(), error) {
+	if addr == "" {
+		return nil, func() {}, nil
+	}
+	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return &grpcPaymentClient{client: paymentv1.NewPaymentServiceClient(conn)}, func() { _ = conn.Close() }, nil
+}
+
+type grpcPaymentClient struct {
+	client paymentv1.PaymentServiceClient
+}
+
+func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (int64, string, error) {
+	reply, err := c.client.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
+		OrderId:    orderID,
+		UserId:     userID,
+		Channel:    channel,
+		AmountCent: amountCent,
+	})
+	if err != nil {
+		return 0, "", err
+	}
+	return reply.PaymentId, reply.PayParams, nil
+}

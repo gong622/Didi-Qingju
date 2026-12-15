@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -67,7 +68,25 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewOrderUseCase(data.NewOrderRepo(dataLayer), logger)
+	// 服务间 gRPC 依赖：地址来自 configs clients 段，空则跳过该依赖
+	ctx := context.Background()
+	var bikeAddr, paymentAddr string
+	if bc.Clients != nil {
+		bikeAddr = bc.Clients.BikeAddr
+		paymentAddr = bc.Clients.PaymentAddr
+	}
+	bikeClient, bikeCleanup, err := data.NewBikeClient(ctx, bikeAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer bikeCleanup()
+	paymentClient, paymentCleanup, err := data.NewPaymentClient(ctx, paymentAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer paymentCleanup()
+
+	useCase := biz.NewOrderUseCase(data.NewOrderRepo(dataLayer), bikeClient, paymentClient, logger)
 	svc := service.NewOrderService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

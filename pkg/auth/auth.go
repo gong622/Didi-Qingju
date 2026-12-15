@@ -85,6 +85,28 @@ func UserID(ctx context.Context) int64 {
 // SkipFunc 判断当前请求是否跳过鉴权（如登录、健康检查）
 type SkipFunc func(ctx context.Context, operation string) bool
 
+// InternalGRPCSkip 服务间 gRPC 调用跳过 JWT 鉴权（内网信任边界；HTTP 仍需登录）。
+func InternalGRPCSkip() SkipFunc {
+	return func(ctx context.Context, operation string) bool {
+		if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindGRPC {
+			return true
+		}
+		return false
+	}
+}
+
+// CombineSkip 任一 skip 命中即跳过鉴权。
+func CombineSkip(skips ...SkipFunc) SkipFunc {
+	return func(ctx context.Context, operation string) bool {
+		for _, s := range skips {
+			if s != nil && s(ctx, operation) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // ServerMiddleware 鉴权中间件：校验 Authorization: Bearer <token>，成功后将 Claims 注入 context。
 // skip 返回 true 的 operation 不校验。
 func ServerMiddleware(o Options, skip SkipFunc) middleware.Middleware {
