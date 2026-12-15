@@ -42,3 +42,7 @@ go.work.sum
 bin/
 logs/
 *.log
+
+# IDE 本地数据 / 微信开发者工具私有配置
+.codebuddy/
+miniapp/project.private.config.json
