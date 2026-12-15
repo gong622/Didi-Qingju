@@ -24,6 +24,7 @@ type UserPO struct {
 	Salt         string `gorm:"size:32"`
 	Nickname     string `gorm:"size:64"`
 	Avatar       string `gorm:"size:256"`
+	OpenID       string `gorm:"uniqueIndex;size:64"`
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -105,6 +106,7 @@ func toPO(u *biz.User) *UserPO {
 		Salt:         u.Salt,
 		Nickname:     u.Nickname,
 		Avatar:       u.Avatar,
+		OpenID:       u.OpenID,
 	}
 }
 
@@ -116,6 +118,7 @@ func toBiz(po *UserPO) *biz.User {
 		Salt:         po.Salt,
 		Nickname:     po.Nickname,
 		Avatar:       po.Avatar,
+		OpenID:       po.OpenID,
 		CreatedAt:    po.CreatedAt,
 		UpdatedAt:    po.UpdatedAt,
 	}
@@ -136,6 +139,17 @@ func (r *userRepository) FindByID(ctx context.Context, id int64) (*biz.User, err
 func (r *userRepository) FindByPhone(ctx context.Context, phone string) (*biz.User, error) {
 	var po UserPO
 	if err := r.data.db.WithContext(ctx).First(&po, "phone = ?", phone).Error; err != nil {
+		return nil, err
+	}
+	return toBiz(&po), nil
+}
+
+func (r *userRepository) FindByOpenID(ctx context.Context, openID string) (*biz.User, error) {
+	if openID == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var po UserPO
+	if err := r.data.db.WithContext(ctx).First(&po, "open_id = ?", openID).Error; err != nil {
 		return nil, err
 	}
 	return toBiz(&po), nil

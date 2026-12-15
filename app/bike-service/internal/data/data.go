@@ -58,7 +58,7 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&BikePO{}); err != nil {
+	if err := db.AutoMigrate(&BikePO{}, &OperationFencePO{}, &ParkPointPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate bikes: %w", err)
 	}
 	cleanup := func() {
@@ -86,6 +86,9 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 			}
 		}
 	}
+	// 种子与 GEO 对账放在 Redis 连接建立之后，保证 GeoUpsert 生效
+	seedDemoData(context.Background(), d)
+	reconcileGeo(context.Background(), d)
 	return d, cleanup, nil
 }
 

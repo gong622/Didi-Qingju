@@ -13,12 +13,13 @@ import (
 type BikeService struct {
 	v1.UnimplementedBikeServiceServer
 
-	uc *biz.BikeUseCase
+	uc   *biz.BikeUseCase
+	opUC *biz.OperationUseCase
 }
 
 // NewBikeService 构造车辆服务
-func NewBikeService(uc *biz.BikeUseCase) *BikeService {
-	return &BikeService{uc: uc}
+func NewBikeService(uc *biz.BikeUseCase, opUC *biz.OperationUseCase) *BikeService {
+	return &BikeService{uc: uc, opUC: opUC}
 }
 
 func toBikePB(b *biz.Bike) *v1.Bike {
@@ -75,4 +76,63 @@ func (s *BikeService) GetNearbyBikes(ctx context.Context, req *v1.GetNearbyBikes
 		})
 	}
 	return &v1.GetNearbyBikesReply{Bikes: bikes}, nil
+}
+
+// ListOperationFences 运营区围栏列表
+func (s *BikeService) ListOperationFences(ctx context.Context, req *v1.ListOperationFencesRequest) (*v1.ListOperationFencesReply, error) {
+	fences, err := s.opUC.ListFences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.OperationFence, 0, len(fences))
+	for _, f := range fences {
+		out = append(out, &v1.OperationFence{
+			Id:             f.ID,
+			Name:           f.Name,
+			FenceType:      f.FenceType,
+			CenterLatitude:  f.CenterLat,
+			CenterLongitude: f.CenterLng,
+			RadiusM:        f.RadiusM,
+			MinLatitude:    f.MinLat,
+			MinLongitude:   f.MinLng,
+			MaxLatitude:    f.MaxLat,
+			MaxLongitude:   f.MaxLng,
+			Status:         f.Status,
+		})
+	}
+	return &v1.ListOperationFencesReply{Fences: out}, nil
+}
+
+// ListParkPoints 还车点列表
+func (s *BikeService) ListParkPoints(ctx context.Context, req *v1.ListParkPointsRequest) (*v1.ListParkPointsReply, error) {
+	points, err := s.opUC.ListParkPoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.ParkPoint, 0, len(points))
+	for _, p := range points {
+		out = append(out, &v1.ParkPoint{
+			Id:        p.ID,
+			Name:      p.Name,
+			Latitude:  p.Latitude,
+			Longitude: p.Longitude,
+			RadiusM:   p.RadiusM,
+			Status:    p.Status,
+		})
+	}
+	return &v1.ListParkPointsReply{Points: out}, nil
+}
+
+// ValidateLocation 位置校验
+func (s *BikeService) ValidateLocation(ctx context.Context, req *v1.ValidateLocationRequest) (*v1.ValidateLocationReply, error) {
+	check, err := s.opUC.ValidateLocation(ctx, req.Latitude, req.Longitude)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ValidateLocationReply{
+		InArea:         check.InArea,
+		Parkable:       check.Parkable,
+		NearestPointName: check.NearestName,
+		NearestDistM:   check.NearestDistM,
+	}, nil
 }

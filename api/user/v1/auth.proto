@@ -23,6 +23,18 @@ service AuthService {
       body: "*"
     };
   }
+
+  // WxLogin 微信小程序登录：wx.login 的 code 换 openid，首次登录自动注册
+  rpc WxLogin (WxLoginRequest) returns (LoginReply) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/wx-login"
+      body: "*"
+    };
+  }
+}
+
+message WxLoginRequest {
+  string code = 1; // wx.login 返回的临时凭证
 }
 
 message RegisterRequest {

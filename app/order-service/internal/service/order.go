@@ -7,6 +7,7 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/order/v1"
 	"qingju-bike/app/order-service/internal/biz"
+	pkgauth "qingju-bike/pkg/auth"
 )
 
 // OrderService 订单服务实现
@@ -36,9 +37,9 @@ func toOrderPB(o *biz.Order) *v1.Order {
 	}
 }
 
-// CreateOrder 创建订单
+// CreateOrder 创建订单（userID 取自 JWT，防越权）
 func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Create(ctx, req.UserId, req.BikeNo, req.Latitude, req.Longitude)
+	o, err := s.uc.Create(ctx, pkgauth.UserID(ctx), req.BikeNo, req.Latitude, req.Longitude)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 
 // GetOrder 查询订单
 func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Get(ctx, req.OrderId)
+	o, err := s.uc.Get(ctx, req.OrderId, pkgauth.UserID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +57,7 @@ func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*
 
 // FinishOrder 结束骑行
 func (s *OrderService) FinishOrder(ctx context.Context, req *v1.FinishOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Finish(ctx, req.OrderId, req.Latitude, req.Longitude)
+	o, err := s.uc.Finish(ctx, req.OrderId, pkgauth.UserID(ctx), req.Latitude, req.Longitude)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +75,7 @@ func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrder
 			pageSize = req.Page.PageSize
 		}
 	}
-	orders, total, err := s.uc.ListByUser(ctx, req.UserId, int(pageNum), int(pageSize))
+	orders, total, err := s.uc.ListByUser(ctx, pkgauth.UserID(ctx), int(pageNum), int(pageSize))
 	if err != nil {
 		return nil, err
 	}

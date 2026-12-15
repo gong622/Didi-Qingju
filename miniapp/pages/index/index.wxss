@@ -1,5 +1,51 @@
-/* 首页占位样式 */
-.page-index button {
-  margin-top: 40rpx;
-  background-color: #0abf53;
+/* 首页：全屏地图 + 底部操作面板 */
+.page-index {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-index .map {
+  flex: 1;
+  width: 100%;
+}
+
+.page-index .panel {
+  padding: 24rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
+}
+
+.page-index .hint {
+  color: #e64340;
+  font-size: 26rpx;
+  margin-bottom: 12rpx;
+}
+
+.page-index .scan-btn {
+  background-color: #00e6cc;
+  border-radius: 44rpx;
+  font-size: 34rpx;
+}
+
+.page-index .manual {
+  margin-top: 20rpx;
+  display: flex;
+  align-items: center;
+}
+
+.page-index .manual-input {
+  flex: 1;
+  height: 64rpx;
+  padding: 0 20rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 32rpx;
+  font-size: 26rpx;
+}
+
+.page-index .manual-btn {
+  margin-left: 16rpx;
+  background-color: #00e6cc;
+  color: #ffffff;
 }

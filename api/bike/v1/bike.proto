@@ -37,6 +37,28 @@ service BikeService {
       get: "/api/v1/bikes/{bike_no}"
     };
   }
+
+  // ListOperationFences 运营区围栏列表
+  rpc ListOperationFences (ListOperationFencesRequest) returns (ListOperationFencesReply) {
+    option (google.api.http) = {
+      get: "/api/v1/operation/fences"
+    };
+  }
+
+  // ListParkPoints 还车点列表
+  rpc ListParkPoints (ListParkPointsRequest) returns (ListParkPointsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/operation/park-points"
+    };
+  }
+
+  // ValidateLocation 位置校验（运营区内判定 + 还车点判定，供订单服务与前端调用）
+  rpc ValidateLocation (ValidateLocationRequest) returns (ValidateLocationReply) {
+    option (google.api.http) = {
+      post: "/api/v1/operation/validate"
+      body: "*"
+    };
+  }
 }
 
 // Bike 车辆实体
@@ -81,4 +103,55 @@ message NearbyBike {
 
 message GetBikeRequest {
   string bike_no = 1;
+}
+
+// OperationFence 运营区围栏
+message OperationFence {
+  int64 id = 1;
+  string name = 2;
+  string fence_type = 3;      // circle / rect
+  double center_latitude = 4;
+  double center_longitude = 5;
+  double radius_m = 6;        // 圆形围栏半径（米）
+  double min_latitude = 7;    // 矩形围栏最小角点
+  double min_longitude = 8;
+  double max_latitude = 9;    // 矩形围栏最大角点
+  double max_longitude = 10;
+  int32 status = 11;
+}
+
+message ListOperationFencesRequest {
+}
+
+message ListOperationFencesReply {
+  repeated OperationFence fences = 1;
+}
+
+// ParkPoint 还车点（P 点）
+message ParkPoint {
+  int64 id = 1;
+  string name = 2;
+  double latitude = 3;
+  double longitude = 4;
+  double radius_m = 5;        // 判定半径（米）
+  int32 status = 6;
+}
+
+message ListParkPointsRequest {
+}
+
+message ListParkPointsReply {
+  repeated ParkPoint points = 1;
+}
+
+message ValidateLocationRequest {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+message ValidateLocationReply {
+  bool in_area = 1;            // 是否在运营区内
+  bool parkable = 2;           // 是否可还车（还车点半径内）
+  string nearest_point_name = 3;   // 最近还车点名称
+  double nearest_dist_m = 4;       // 距最近还车点距离（米）
 }

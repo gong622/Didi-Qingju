@@ -44,6 +44,32 @@ func (c *grpcBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, statu
 	return err
 }
 
+func (c *grpcBikeClient) SetBikeStatusAt(ctx context.Context, bikeNo string, status int32, lat, lng float64) error {
+	_, err := c.client.ReportBikeStatus(ctx, &bikev1.ReportBikeStatusRequest{
+		BikeNo:    bikeNo,
+		Status:    status,
+		Latitude:  lat,
+		Longitude: lng,
+	})
+	return err
+}
+
+func (c *grpcBikeClient) ValidateLocation(ctx context.Context, lat, lng float64) (*biz.LocationCheck, error) {
+	reply, err := c.client.ValidateLocation(ctx, &bikev1.ValidateLocationRequest{
+		Latitude:  lat,
+		Longitude: lng,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &biz.LocationCheck{
+		InArea:       reply.InArea,
+		Parkable:     reply.Parkable,
+		NearestName:  reply.NearestPointName,
+		NearestDistM: reply.NearestDistM,
+	}, nil
+}
+
 // NewPaymentClient 连接 payment-service gRPC；addr 为空返回 (nil, cleanup, nil)。
 func NewPaymentClient(ctx context.Context, addr string) (biz.PaymentClient, func(), error) {
 	if addr == "" {

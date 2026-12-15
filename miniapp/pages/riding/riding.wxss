@@ -1,0 +1,45 @@
+/* 骑行中页面 */
+.page-riding {
+  padding: 40rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.page-riding .card {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 48rpx 32rpx;
+  text-align: center;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.08);
+}
+
+.page-riding .bike-no {
+  color: #666666;
+  font-size: 28rpx;
+}
+
+.page-riding .duration {
+  font-size: 80rpx;
+  font-weight: bold;
+  margin: 32rpx 0 8rpx;
+  color: #00e6cc;
+}
+
+.page-riding .fee {
+  font-size: 32rpx;
+  color: #333333;
+}
+
+.page-riding .tips {
+  margin-top: 32rpx;
+  font-size: 24rpx;
+  color: #999999;
+}
+
+.page-riding .finish-btn {
+  margin-top: 64rpx;
+  width: 100%;
+  border-radius: 44rpx;
+}

@@ -24,3 +24,8 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+# 微信小程序配置：填入真实 appid/secret 走 code2session；留空为演示模式（openid=mock_<code>）
+wechat:
+  appid: ""
+  app_secret: ""

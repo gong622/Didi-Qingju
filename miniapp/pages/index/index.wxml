@@ -1,5 +1,26 @@
-<view class="container">
-  <view class="title">青桔骑行</view>
-  <view class="placeholder">{{hint}}</view>
-  <button type="primary" bindtap="goScan">扫码用车</button>
+<view class="page-index">
+  <map
+    class="map"
+    id="map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="15"
+    markers="{{markers}}"
+    polyline="{{polyline}}"
+    show-location
+  />
+  <view class="panel">
+    <view class="hint" wx:if="{{!logged}}">尚未登录，请先到「我的」页登录</view>
+    <button type="primary" class="scan-btn" bindtap="onScanTap">扫码开锁</button>
+    <view class="manual">
+      <input
+        class="manual-input"
+        placeholder="或输入车辆编号（如 QJ0001）"
+        value="{{manualNo}}"
+        bindinput="onManualInput"
+        confirm-type="done"
+      />
+      <button class="manual-btn" size="mini" bindtap="onManualUnlock">开锁</button>
+    </view>
+  </view>
 </view>

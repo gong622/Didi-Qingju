@@ -63,6 +63,9 @@ qingju-bike/
 # 1. 启动本地基础设施（mysql:3306 / redis:6379 / kafka:9092，自动建库）
 make infra
 
+# 1.1 可选：启动小程序统一网关（8088 → 宿主机 8100~8104，nginx.conf 见 deploy/docker/nginx/）
+docker compose -f deploy/docker/docker-compose.dev.yaml up -d nginx
+
 # 2. 生成 proto 代码（生成物已 gitignore，不随仓库提交）
 make proto
 
@@ -103,6 +106,8 @@ curl -X POST http://127.0.0.1:8100/api/v1/auth/login \
 ## 小程序
 
 `miniapp/` 为原生微信小程序骨架：用微信开发者工具导入该目录即可编译预览。HTTP 基址与高德 Key 在 `miniapp/config/env.js` 中配置；请求统一走 `services/request.js`（自动带 token）。页面与后端接口的联调逻辑为占位，待业务迭代填充。
+
+小程序默认通过统一网关访问后端：`baseURL = http://127.0.0.1:8088`（nginx 按路径转发到 user/bike/order/payment/location 各服务，路由规则见 `deploy/docker/nginx/nginx.conf`）。开发者工具需勾选「不校验合法域名」。
 
 ## 服务间 gRPC 通信
 

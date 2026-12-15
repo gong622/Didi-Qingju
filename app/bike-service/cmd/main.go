@@ -68,7 +68,8 @@ func main() {
 	defer cleanup()
 
 	useCase := biz.NewBikeUseCase(data.NewBikeRepo(dataLayer), logger)
-	svc := service.NewBikeService(useCase)
+	opUseCase := biz.NewOperationUseCase(data.NewOperationRepo(dataLayer), logger)
+	svc := service.NewBikeService(useCase, opUseCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)

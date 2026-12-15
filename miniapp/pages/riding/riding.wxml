@@ -1,0 +1,9 @@
+<view class="page-riding">
+  <view class="card">
+    <view class="bike-no">车辆 {{bikeNo}}</view>
+    <view class="duration">{{durationText}}</view>
+    <view class="fee">当前预估 ¥{{feeText}}</view>
+    <view class="tips">骑行结束后请在地图绿色还车点（P 点）50 米内还车</view>
+  </view>
+  <button type="warn" class="finish-btn" bindtap="onFinishTap" disabled="{{finishing}}">我要还车</button>
+</view>

@@ -10,6 +10,13 @@ message Bootstrap {
   Data data = 2;
   Auth auth = 3;
   Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写）
+  Wechat wechat = 5;   // 微信小程序配置（留空即演示模式）
+}
+
+// Wechat 微信小程序配置
+message Wechat {
+  string appid = 1;   // 为空表示演示模式：openid 由 code 直接派生
+  string app_secret = 2;
 }
 
 // Clients 服务间 gRPC 依赖地址

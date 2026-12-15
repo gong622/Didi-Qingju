@@ -1,19 +1,20 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/riding/riding",
     "pages/scan/scan",
     "pages/order/order",
     "pages/me/me"
   ],
   "window": {
     "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#0abf53",
+    "navigationBarBackgroundColor": "#00e6cc",
     "navigationBarTitleText": "青桔骑行",
     "navigationBarTextStyle": "white"
   },
   "tabBar": {
     "color": "#999999",
-    "selectedColor": "#0abf53",
+    "selectedColor": "#00e6cc",
     "backgroundColor": "#ffffff",
     "list": [
       { "pagePath": "pages/index/index", "text": "首页" },

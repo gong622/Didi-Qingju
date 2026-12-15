@@ -65,6 +65,17 @@ services:
   #     mysql:
   #       condition: service_healthy
 
+  # 小程序统一网关：8088 → 宿主机各业务服务（本地业务服务以 go run 方式运行在宿主机）
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: qingju-nginx
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   mysql-data:
   redis-data:

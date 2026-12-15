@@ -1,1 +1,78 @@
-/* 我的页占位样式 */
+/* 我的页 */
+.page-me {
+  padding: 40rpx 32rpx;
+}
+
+.page-me .profile {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 40rpx 32rpx;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-me .avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background: #00e6cc;
+  color: #ffffff;
+  font-size: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-me .info {
+  flex: 1;
+  margin-left: 24rpx;
+}
+
+.page-me .nickname {
+  font-size: 34rpx;
+  font-weight: bold;
+}
+
+.page-me .uid {
+  color: #999999;
+  font-size: 24rpx;
+  margin-top: 8rpx;
+}
+
+.page-me .login-panel {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 48rpx 32rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-me .wx-btn {
+  background-color: #00e6cc;
+  border-radius: 44rpx;
+}
+
+.page-me .debug {
+  margin-top: 48rpx;
+  padding-top: 32rpx;
+  border-top: 2rpx dashed #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  align-items: flex-start;
+}
+
+.page-me .debug-title {
+  color: #999999;
+  font-size: 24rpx;
+}
+
+.page-me .debug-input {
+  width: 100%;
+  height: 64rpx;
+  padding: 0 20rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 32rpx;
+  font-size: 26rpx;
+  box-sizing: border-box;
+}

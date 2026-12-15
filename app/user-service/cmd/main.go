@@ -67,7 +67,11 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewUserUseCase(data.NewUserRepo(dataLayer), logger)
+	var wxClient biz.WxClient
+	if bc.Wechat != nil && bc.Wechat.Appid != "" {
+		wxClient = &biz.WechatClient{AppID: bc.Wechat.Appid, AppSecret: bc.Wechat.AppSecret}
+	}
+	useCase := biz.NewUserUseCase(data.NewUserRepo(dataLayer), wxClient, logger)
 	authSvc := service.NewAuthService(useCase, bc.Auth)
 	userSvc := service.NewUserService(useCase)
 

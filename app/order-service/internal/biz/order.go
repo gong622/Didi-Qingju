@@ -48,10 +48,20 @@ type BikeInfo struct {
 	Status int32
 }
 
+// LocationCheck 跨服务位置校验结果（bike-service 返回）
+type LocationCheck struct {
+	InArea       bool    // 是否在运营区内
+	Parkable     bool    // 是否可还车（在还车点半径内）
+	NearestName  string  // 最近还车点名称
+	NearestDistM float64 // 距最近还车点距离（米）
+}
+
 // BikeClient bike-service gRPC 客户端接口（data 层实现；nil 表示未配置、跳过跨服务调用）
 type BikeClient interface {
 	GetBike(ctx context.Context, bikeNo string) (*BikeInfo, error)
 	SetBikeStatus(ctx context.Context, bikeNo string, status int32) error
+	SetBikeStatusAt(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
+	ValidateLocation(ctx context.Context, lat, lng float64) (*LocationCheck, error)
 }
 
 // PaymentClient payment-service gRPC 客户端接口
@@ -95,7 +105,7 @@ func CalculateFee(minutes int64) int64 {
 	return BaseFeeCent + units*unitFeeCent
 }
 
-// Create 开锁骑行后创建订单；通过 gRPC 向 bike-service 校验车辆可用性
+// Create 开锁骑行后创建订单；通过 gRPC 向 bike-service 校验车辆可用性与运营区
 func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string, lat, lng float64) (*Order, error) {
 	if userID <= 0 || bikeNo == "" {
 		return nil, errors.BadRequest("user_id and bike_no are required")
@@ -108,6 +118,14 @@ func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string,
 		}
 		if info.Status != 0 { // 0=可骑行，其余状态拒绝开单
 			return nil, errors.BadRequest("bike %s is not idle (status=%d)", bikeNo, info.Status)
+		}
+		// 开锁位置必须在运营区内
+		check, err := uc.bike.ValidateLocation(ctx, lat, lng)
+		if err != nil {
+			return nil, errors.Internal("validate location: %v", err)
+		}
+		if !check.InArea {
+			return nil, errors.OutOfFence("当前位置不在运营区内，无法开锁")
 		}
 	}
 	o := &Order{
@@ -132,23 +150,40 @@ func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string,
 	return o, nil
 }
 
-// Get 查询订单
-func (uc *OrderUseCase) Get(ctx context.Context, id int64) (*Order, error) {
+// Get 查询订单（userID>0 时校验归属）
+func (uc *OrderUseCase) Get(ctx context.Context, id int64, userID int64) (*Order, error) {
 	o, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.OrderNotFound("order %d", id)
+	}
+	if userID > 0 && o.UserID != userID {
+		return nil, errors.TokenInvalid("order %d not owned by user %d", id, userID)
 	}
 	return o, nil
 }
 
-// Finish 结束骑行：写终态并计费
-func (uc *OrderUseCase) Finish(ctx context.Context, id int64, lat, lng float64) (*Order, error) {
+// Finish 结束骑行：校验还车点、写终态并计费
+func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat, lng float64) (*Order, error) {
 	o, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.OrderNotFound("order %d", id)
 	}
+	if userID > 0 && o.UserID != userID {
+		return nil, errors.TokenInvalid("order %d not owned by user %d", id, userID)
+	}
 	if o.Status != OrderStatusRiding {
 		return nil, errors.OrderStateInvalid("order %d not riding", id)
+	}
+	// 还车位置必须在还车点判定半径内（未配置 bike-service 时跳过）
+	if uc.bike != nil {
+		check, err := uc.bike.ValidateLocation(ctx, lat, lng)
+		if err != nil {
+			return nil, errors.Internal("validate location: %v", err)
+		}
+		if !check.Parkable {
+			return nil, errors.OutOfFence("不在还车点范围内，距最近还车点「%s」约 %.0f 米，请挪车后重试",
+				check.NearestName, check.NearestDistM)
+		}
 	}
 	o.Status = OrderStatusFinished
 	o.EndLatitude = lat
@@ -162,9 +197,9 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, lat, lng float64) 
 	if err := uc.repo.Update(ctx, o); err != nil {
 		return nil, errors.Internal("finish order: %v", err)
 	}
-	// 跨服务收尾：通知 bike-service 车辆恢复可骑行 + 向 payment-service 创建支付单（均为弱依赖，失败仅记日志）
+	// 跨服务收尾：通知 bike-service 车辆恢复可骑行（坐标回写还车点位置）+ 向 payment-service 创建支付单（均为弱依赖，失败仅记日志）
 	if uc.bike != nil {
-		if err := uc.bike.SetBikeStatus(ctx, o.BikeNo, 0); err != nil {
+		if err := uc.bike.SetBikeStatusAt(ctx, o.BikeNo, 0, lat, lng); err != nil {
 			uc.log.WithContext(ctx).Warnf("grpc set bike %s idle: %v", o.BikeNo, err)
 		}
 	}
