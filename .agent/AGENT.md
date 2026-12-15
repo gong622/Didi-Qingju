@@ -2,6 +2,20 @@
 
 本规则体系服务于 `D:/codebudd/is/Didi-Qingju-main`（qingju-bike）项目，约束代理在当前项目中的默认工作方式，Superpowers 按任务需要启用，不默认进入完整流程。
 
+## 任务前置规则（最高优先级）
+
+对本项目进行任何开发或修 Bug 任务时，必须在开始动手前依次完成：
+
+1. 先读取并遵守本文件（`.agent/AGENT.md`）及其引用的相关公共规则（`common/` 下对应条目）。
+2. 再按任务类型拉起 `.agent/skills/` 下的本地技能（读取对应 `SKILL.md` 并执行）：
+   - 修 Bug / 问题排查 → [skills/bug-triage/SKILL.md](skills/bug-triage/SKILL.md)
+   - 新功能 / 技术方案 → [skills/design-review/SKILL.md](skills/design-review/SKILL.md)
+   - 需求评审 / 需求澄清 → [skills/requirement-review/SKILL.md](skills/requirement-review/SKILL.md)
+   - 规范或规则变更 → [skills/sync-standards/SKILL.md](skills/sync-standards/SKILL.md)
+3. 无法归入以上类别的任务，至少完成第 1 步并在回复中说明所用技能或未适用的原因。
+
+未完成前置读取即开始改代码视为违反本规则；只读咨询类问答可豁免。
+
 ## 项目概览
 
 - 项目名称：qingju-bike（青桔共享单车），Git 单体仓库，当前主开发分支以仓库实际状态为准（曾在 `test` 分支开发）。
@@ -97,7 +111,7 @@ go test ./app/user-service/... # 单服务定向测试
 
 1. 当前会话中用户的明确要求
 2. 仓库自身规则、文档与约定
-3. 本文件
+3. 本文件（含「任务前置规则」：开发/修 Bug 任务必须先读本文件并拉起 `.agent/skills/` 本地技能）
 4. 相关 Superpowers / Skill 流程定义
 
 ## 工作原则
