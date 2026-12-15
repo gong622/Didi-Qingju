@@ -1,0 +1,14 @@
+# bike-service 生产环境增量覆盖（密钥/DSN 由 K8s 注入，勿提交真实值）
+server:
+  http:
+    addr: 0.0.0.0:8101
+  grpc:
+    addr: 0.0.0.0:9101
+
+data:
+  database:
+    source: ""
+    debug: false
+
+auth:
+  secret: ""

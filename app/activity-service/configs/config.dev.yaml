@@ -1,0 +1,4 @@
+# activity-service 开发环境增量覆盖
+data:
+  database:
+    debug: true

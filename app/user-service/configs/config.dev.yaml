@@ -1,0 +1,4 @@
+# user-service 开发环境增量覆盖（叠加在 config.yaml 之上）
+data:
+  database:
+    debug: true

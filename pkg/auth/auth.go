@@ -1,0 +1,111 @@
+// Package auth 提供 JWT 签发 / 校验与 Kratos HTTP/gRPC 鉴权中间件。
+package auth
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	kratoserr "github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/middleware"
+	"github.com/go-kratos/kratos/v2/transport"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// Claims JWT 载荷
+type Claims struct {
+	UserID   int64  `json:"uid"`
+	Username string `json:"username,omitempty"`
+	jwt.RegisteredClaims
+}
+
+// Options JWT 配置（由服务 conf 注入）
+type Options struct {
+	Secret     string        // 签名密钥
+	Expire     time.Duration // 有效期
+	Issuer     string
+	HeaderName string // 默认 Authorization
+}
+
+func (o *Options) header() string {
+	if o.HeaderName == "" {
+		return "Authorization"
+	}
+	return o.HeaderName
+}
+
+// NewClaims 签发载荷
+func NewClaims(userID int64, username, issuer string, expire time.Duration) *Claims {
+	now := time.Now()
+	return &Claims{
+		UserID:   userID,
+		Username: username,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    issuer,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(expire)),
+		},
+	}
+}
+
+// Sign 签发 token 字符串
+func Sign(o Options, claims *Claims) (string, error) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString([]byte(o.Secret))
+}
+
+// Parse 解析并校验 token
+func Parse(o Options, tokenStr string) (*Claims, error) {
+	claims := &Claims{}
+	token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, kratoserr.New(500, "AUTH", "unexpected signing method")
+		}
+		return []byte(o.Secret), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid {
+		return nil, kratoserr.Unauthorized("AUTH", "invalid token")
+	}
+	return claims, nil
+}
+
+type authKey struct{}
+
+// UserID 从 context 取当前登录用户 ID
+func UserID(ctx context.Context) int64 {
+	if v, ok := ctx.Value(authKey{}).(*Claims); ok {
+		return v.UserID
+	}
+	return 0
+}
+
+// SkipFunc 判断当前请求是否跳过鉴权（如登录、健康检查）
+type SkipFunc func(ctx context.Context, operation string) bool
+
+// ServerMiddleware 鉴权中间件：校验 Authorization: Bearer <token>，成功后将 Claims 注入 context。
+// skip 返回 true 的 operation 不校验。
+func ServerMiddleware(o Options, skip SkipFunc) middleware.Middleware {
+	return func(handler middleware.Handler) middleware.Handler {
+		return func(ctx context.Context, req interface{}) (interface{}, error) {
+			if tr, ok := transport.FromServerContext(ctx); ok {
+				if skip != nil && skip(ctx, tr.Operation()) {
+					return handler(ctx, req)
+				}
+				raw := tr.RequestHeader().Get(o.header())
+				tokenStr := strings.TrimPrefix(raw, "Bearer ")
+				if tokenStr == "" {
+					return nil, kratoserr.Unauthorized("AUTH", "missing token")
+				}
+				claims, err := Parse(o, tokenStr)
+				if err != nil {
+					return nil, kratoserr.Unauthorized("AUTH", "invalid token")
+				}
+				ctx = context.WithValue(ctx, authKey{}, claims)
+			}
+			return handler(ctx, req)
+		}
+	}
+}

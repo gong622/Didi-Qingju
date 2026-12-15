@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package order.v1;
+
+option go_package = "qingju-bike/api/order/v1;v1";
+
+import "google/api/annotations.proto";
+import "api/common/v1/common.proto";
+
+// OrderService 订单服务：创建骑行订单、查询、完成
+service OrderService {
+  // CreateOrder 开锁骑行后创建订单
+  rpc CreateOrder (CreateOrderRequest) returns (Order) {
+    option (google.api.http) = {
+      post: "/api/v1/orders"
+      body: "*"
+    };
+  }
+
+  // GetOrder 查询订单
+  rpc GetOrder (GetOrderRequest) returns (Order) {
+    option (google.api.http) = {
+      get: "/api/v1/orders/{order_id}"
+    };
+  }
+
+  // FinishOrder 结束骑行，返回计费
+  rpc FinishOrder (FinishOrderRequest) returns (Order) {
+    option (google.api.http) = {
+      post: "/api/v1/orders/{order_id}/finish"
+      body: "*"
+    };
+  }
+
+  // ListUserOrders 查询用户订单列表
+  rpc ListUserOrders (ListUserOrdersRequest) returns (ListUserOrdersReply) {
+    option (google.api.http) = {
+      get: "/api/v1/users/{user_id}/orders"
+    };
+  }
+}
+
+// Order 订单实体
+message Order {
+  int64 order_id = 1;
+  int64 user_id = 2;
+  string bike_no = 3;
+  int32 status = 4;          // 0=骑行中 1=已完成 2=已取消
+  common.v1.GeoPoint start_location = 5;
+  common.v1.GeoPoint end_location = 6;
+  int64 start_time = 7;      // Unix 秒
+  int64 end_time = 8;
+  int64 duration_minutes = 9; // 骑行时长（分钟）
+  int64 fee_cent = 10;        // 计费金额（分）
+}
+
+message CreateOrderRequest {
+  int64 user_id = 1;
+  string bike_no = 2;
+  double latitude = 3;
+  double longitude = 4;
+}
+
+message GetOrderRequest {
+  int64 order_id = 1;
+}
+
+message FinishOrderRequest {
+  int64 order_id = 1;
+  double latitude = 2;  // 还车位置
+  double longitude = 3;
+}
+
+message ListUserOrdersRequest {
+  int64 user_id = 1;
+  common.v1.PageRequest page = 2;
+}
+
+message ListUserOrdersReply {
+  repeated Order orders = 1;
+  common.v1.PageResponse page = 2;
+}

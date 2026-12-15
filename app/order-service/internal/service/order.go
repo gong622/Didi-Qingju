@@ -1,0 +1,93 @@
+// Package service 订单服务 gRPC/HTTP 接口实现。
+package service
+
+import (
+	"context"
+
+	common "qingju-bike/api/common/v1"
+	v1 "qingju-bike/api/order/v1"
+	"qingju-bike/app/order-service/internal/biz"
+)
+
+// OrderService 订单服务实现
+type OrderService struct {
+	v1.UnimplementedOrderServiceServer
+
+	uc *biz.OrderUseCase
+}
+
+// NewOrderService 构造订单服务
+func NewOrderService(uc *biz.OrderUseCase) *OrderService {
+	return &OrderService{uc: uc}
+}
+
+func toOrderPB(o *biz.Order) *v1.Order {
+	return &v1.Order{
+		OrderId:         o.ID,
+		UserId:          o.UserID,
+		BikeNo:          o.BikeNo,
+		Status:          o.Status,
+		StartLocation:   &common.GeoPoint{Latitude: o.StartLatitude, Longitude: o.StartLongitude},
+		EndLocation:     &common.GeoPoint{Latitude: o.EndLatitude, Longitude: o.EndLongitude},
+		StartTime:       o.StartTime.Unix(),
+		EndTime:         o.EndTime.Unix(),
+		DurationMinutes: o.DurationMinutes,
+		FeeCent:         o.FeeCent,
+	}
+}
+
+// CreateOrder 创建订单
+func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderRequest) (*v1.Order, error) {
+	o, err := s.uc.Create(ctx, req.UserId, req.BikeNo, req.Latitude, req.Longitude)
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
+// GetOrder 查询订单
+func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.Order, error) {
+	o, err := s.uc.Get(ctx, req.OrderId)
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
+// FinishOrder 结束骑行
+func (s *OrderService) FinishOrder(ctx context.Context, req *v1.FinishOrderRequest) (*v1.Order, error) {
+	o, err := s.uc.Finish(ctx, req.OrderId, req.Latitude, req.Longitude)
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
+// ListUserOrders 用户订单列表
+func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrdersRequest) (*v1.ListUserOrdersReply, error) {
+	pageNum, pageSize := int32(1), int32(20)
+	if req.Page != nil {
+		if req.Page.PageNum > 0 {
+			pageNum = req.Page.PageNum
+		}
+		if req.Page.PageSize > 0 {
+			pageSize = req.Page.PageSize
+		}
+	}
+	orders, total, err := s.uc.ListByUser(ctx, req.UserId, int(pageNum), int(pageSize))
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*v1.Order, 0, len(orders))
+	for _, o := range orders {
+		list = append(list, toOrderPB(o))
+	}
+	return &v1.ListUserOrdersReply{
+		Orders: list,
+		Page: &common.PageResponse{
+			Total:    total,
+			PageNum:  pageNum,
+			PageSize: pageSize,
+		},
+	}, nil
+}

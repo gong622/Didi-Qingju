@@ -1,0 +1,86 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/go-kratos/kratos/v2"
+	"github.com/go-kratos/kratos/v2/config"
+	"github.com/go-kratos/kratos/v2/config/file"
+	"github.com/go-kratos/kratos/v2/log"
+
+	"qingju-bike/app/location-service/internal/biz"
+	"qingju-bike/app/location-service/internal/conf"
+	"qingju-bike/app/location-service/internal/data"
+	"qingju-bike/app/location-service/internal/server"
+	"qingju-bike/app/location-service/internal/service"
+)
+
+var flagconf string
+
+func init() {
+	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf ../../configs")
+}
+
+// loadConfig 加载基础配置并按 APP_ENV 叠加增量覆盖
+func loadConfig() (*conf.Bootstrap, error) {
+	env := strings.ToLower(os.Getenv("APP_ENV"))
+	if env == "" {
+		env = "dev"
+	}
+	sources := []config.Source{file.NewSource(flagconf + "/config.yaml")}
+	overlay := fmt.Sprintf("%s/config.%s.yaml", flagconf, env)
+	if _, err := os.Stat(overlay); err == nil {
+		sources = append(sources, file.NewSource(overlay))
+	}
+	c := config.New(config.WithSource(sources...))
+	defer c.Close()
+	if err := c.Load(); err != nil {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+	bc := &conf.Bootstrap{}
+	if err := c.Scan(bc); err != nil {
+		return nil, fmt.Errorf("scan config: %w", err)
+	}
+	return bc, nil
+}
+
+func main() {
+	flag.Parse()
+
+	logger := log.With(log.NewStdLogger(os.Stdout),
+		"ts", log.DefaultTimestamp,
+		"caller", log.DefaultCaller,
+		"service.name", "location-service",
+	)
+
+	bc, err := loadConfig()
+	if err != nil {
+		panic(err)
+	}
+
+	dataLayer, cleanup, err := data.NewData(bc.Data, logger)
+	if err != nil {
+		panic(err)
+	}
+	defer cleanup()
+
+	useCase := biz.NewLocationUseCase(data.NewLocationRepo(dataLayer), logger)
+	svc := service.NewLocationService(useCase)
+
+	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
+	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)
+
+	app := kratos.New(
+		kratos.Name("location-service"),
+		kratos.Version("v0.1.0"),
+		kratos.Logger(logger),
+		kratos.Server(httpSrv, grpcSrv),
+	)
+
+	if err := app.Run(); err != nil {
+		panic(err)
+	}
+}

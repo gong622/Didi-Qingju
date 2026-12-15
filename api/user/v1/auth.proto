@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package user.v1;
+
+option go_package = "qingju-bike/api/user/v1;v1";
+
+import "google/api/annotations.proto";
+
+// AuthService 用户注册 / 登录
+service AuthService {
+  // Register 用户注册（手机号 + 密码）
+  rpc Register (RegisterRequest) returns (RegisterReply) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/register"
+      body: "*"
+    };
+  }
+
+  // Login 密码登录，签发 JWT
+  rpc Login (LoginRequest) returns (LoginReply) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/login"
+      body: "*"
+    };
+  }
+}
+
+message RegisterRequest {
+  string phone = 1;    // 手机号
+  string password = 2; // 密码（明文传输，HTTPS 下使用；骨架阶段）
+  string nickname = 3; // 昵称（可选）
+}
+
+message RegisterReply {
+  int64 user_id = 1; // 新用户 ID
+}
+
+message LoginRequest {
+  string phone = 1;
+  string password = 2;
+}
+
+message LoginReply {
+  string token = 1;   // JWT
+  int64 user_id = 2;
+  string nickname = 3;
+  int64 expires_at = 4; // 过期时间（Unix 秒）
+}

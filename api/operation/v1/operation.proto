@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package operation.v1;
+
+option go_package = "qingju-bike/api/operation/v1;v1";
+
+import "google/api/annotations.proto";
+import "api/common/v1/common.proto";
+
+// OperationService 运维服务：车辆检修工单
+service OperationService {
+  // CreateWorkOrder 创建检修工单
+  rpc CreateWorkOrder (CreateWorkOrderRequest) returns (WorkOrder) {
+    option (google.api.http) = {
+      post: "/api/v1/work-orders"
+      body: "*"
+    };
+  }
+
+  // ListWorkOrders 工单列表
+  rpc ListWorkOrders (ListWorkOrdersRequest) returns (ListWorkOrdersReply) {
+    option (google.api.http) = {
+      get: "/api/v1/work-orders"
+    };
+  }
+
+  // UpdateWorkOrder 更新工单（接单/完成）
+  rpc UpdateWorkOrder (UpdateWorkOrderRequest) returns (WorkOrder) {
+    option (google.api.http) = {
+      put: "/api/v1/work-orders/{work_order_id}"
+      body: "*"
+    };
+  }
+}
+
+// WorkOrder 运维工单
+message WorkOrder {
+  int64 work_order_id = 1;
+  string bike_no = 2;
+  int32 type = 3;          // 0=故障维修 1=车辆调度 2=日常巡检
+  int32 status = 4;        // 0=待处理 1=处理中 2=已完成 3=已关闭
+  int64 reporter_id = 5;   // 上报人
+  int64 handler_id = 6;    // 处理人
+  string description = 7;
+  int64 created_at = 8;
+  int64 updated_at = 9;
+}
+
+message CreateWorkOrderRequest {
+  string bike_no = 1;
+  int32 type = 2;
+  int64 reporter_id = 3;
+  string description = 4;
+}
+
+message ListWorkOrdersRequest {
+  int32 status = 1;            // -1 表示全部
+  common.v1.PageRequest page = 2;
+}
+
+message ListWorkOrdersReply {
+  repeated WorkOrder orders = 1;
+  common.v1.PageResponse page = 2;
+}
+
+message UpdateWorkOrderRequest {
+  int64 work_order_id = 1;
+  int32 status = 2;
+  int64 handler_id = 3;
+  string description = 4;
+}

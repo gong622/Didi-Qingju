@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package common.v1;
+
+option go_package = "qingju-bike/api/common/v1;v1";
+
+// Empty 空响应
+message Empty {}
+
+// PageRequest 通用分页请求
+message PageRequest {
+  int32 page_num = 1;  // 页码，从 1 开始
+  int32 page_size = 2; // 每页条数
+}
+
+// PageResponse 通用分页响应头
+message PageResponse {
+  int64 total = 1;     // 总条数
+  int32 page_num = 2;
+  int32 page_size = 3;
+}
+
+// GeoPoint 经纬度
+message GeoPoint {
+  double latitude = 1;
+  double longitude = 2;
+}

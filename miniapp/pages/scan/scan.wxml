@@ -1,0 +1,5 @@
+<view class="container">
+  <view class="title">扫码用车</view>
+  <view class="placeholder">占位页：扫码后调用 /bikes/scan/{bike_no} 开锁</view>
+  <button type="primary" bindtap="onScanTap">模拟扫码</button>
+</view>

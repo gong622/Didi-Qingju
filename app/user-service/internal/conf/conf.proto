@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package kratos.api;
+
+option go_package = "qingju-bike/app/user-service/internal/conf;conf";
+
+// Bootstrap 服务启动配置总入口（对应 configs/config*.yaml）
+message Bootstrap {
+  Server server = 1;
+  Data data = 2;
+  Auth auth = 3;
+}
+
+message Server {
+  message HTTP {
+    string addr = 1;    // 监听地址，如 0.0.0.0:8000
+    int64 timeout = 2;  // 请求超时（秒）
+  }
+  message GRPC {
+    string addr = 1;
+    int64 timeout = 2;
+  }
+  HTTP http = 1;
+  GRPC grpc = 2;
+}
+
+message Data {
+  message Database {
+    string driver = 1;           // 目前固定 mysql
+    string source = 2;           // DSN
+    int32 max_open_conns = 3;
+    int32 max_idle_conns = 4;
+    bool debug = 5;
+  }
+  message Redis {
+    string addr = 1;             // 为空表示不启用
+    string password = 2;
+    int32 db = 3;
+    int32 pool_size = 4;
+  }
+  Database database = 1;
+  Redis redis = 2;
+}
+
+message Auth {
+  string secret = 1;         // JWT 签名密钥
+  int64 expire_seconds = 2;  // token 有效期（秒）
+  string issuer = 3;
+}

@@ -1,0 +1,125 @@
+// Package data 数据访问层：支付仓储。
+package data
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/go-kratos/kratos/v2/log"
+	"gorm.io/gorm"
+
+	"qingju-bike/app/payment-service/internal/biz"
+	"qingju-bike/app/payment-service/internal/conf"
+	pkgmysql "qingju-bike/pkg/database/mysql"
+)
+
+// PaymentPO 支付单表模型（表 payments）
+type PaymentPO struct {
+	ID            int64  `gorm:"primaryKey"`
+	OrderID       int64  `gorm:"index"`
+	UserID        int64  `gorm:"index"`
+	Channel       string `gorm:"size:16"`
+	AmountCent    int64
+	Status        int32
+	TransactionID string `gorm:"size:64"`
+	CreatedAt     time.Time
+	PaidAt        time.Time
+	UpdatedAt     time.Time
+}
+
+func (PaymentPO) TableName() string { return "payments" }
+
+// Data 数据层依赖集合
+type Data struct {
+	db  *gorm.DB
+	log *log.Helper
+}
+
+// NewData 打开 MySQL 连接并建表
+func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
+	logHelper := log.NewHelper(log.With(logger, "module", "data"))
+	if c == nil || c.Database == nil || c.Database.Source == "" {
+		return nil, func() {}, fmt.Errorf("data.database.source is empty, check configs")
+	}
+	db, err := pkgmysql.New(pkgmysql.Config{
+		DSN:             c.Database.Source,
+		MaxOpenConns:    int(c.Database.MaxOpenConns),
+		MaxIdleConns:    int(c.Database.MaxIdleConns),
+		ConnMaxLifetime: time.Hour,
+		Debug:           c.Database.Debug,
+	})
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := db.AutoMigrate(&PaymentPO{}); err != nil {
+		return nil, func() {}, fmt.Errorf("auto migrate payments: %w", err)
+	}
+	cleanup := func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	}
+	return &Data{db: db, log: logHelper}, cleanup, nil
+}
+
+// --- PaymentRepo 实现 ---
+
+type paymentRepository struct {
+	data *Data
+}
+
+// NewPaymentRepo 构造支付仓储
+func NewPaymentRepo(data *Data) biz.PaymentRepo {
+	return &paymentRepository{data: data}
+}
+
+func toPaymentPO(p *biz.Payment) *PaymentPO {
+	return &PaymentPO{
+		ID:            p.ID,
+		OrderID:       p.OrderID,
+		UserID:        p.UserID,
+		Channel:       p.Channel,
+		AmountCent:    p.AmountCent,
+		Status:        p.Status,
+		TransactionID: p.TransactionID,
+		CreatedAt:     p.CreatedAt,
+		PaidAt:        p.PaidAt,
+	}
+}
+
+func toPayment(po *PaymentPO) *biz.Payment {
+	return &biz.Payment{
+		ID:            po.ID,
+		OrderID:       po.OrderID,
+		UserID:        po.UserID,
+		Channel:       po.Channel,
+		AmountCent:    po.AmountCent,
+		Status:        po.Status,
+		TransactionID: po.TransactionID,
+		CreatedAt:     po.CreatedAt,
+		PaidAt:        po.PaidAt,
+	}
+}
+
+func (r *paymentRepository) Save(ctx context.Context, p *biz.Payment) error {
+	return r.data.db.WithContext(ctx).Create(toPaymentPO(p)).Error
+}
+
+func (r *paymentRepository) FindByID(ctx context.Context, id int64) (*biz.Payment, error) {
+	var po PaymentPO
+	if err := r.data.db.WithContext(ctx).First(&po, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return toPayment(&po), nil
+}
+
+func (r *paymentRepository) Update(ctx context.Context, p *biz.Payment) error {
+	return r.data.db.WithContext(ctx).Model(&PaymentPO{}).
+		Where("id = ?", p.ID).
+		Updates(map[string]interface{}{
+			"status":         p.Status,
+			"transaction_id": p.TransactionID,
+			"paid_at":        p.PaidAt,
+		}).Error
+}

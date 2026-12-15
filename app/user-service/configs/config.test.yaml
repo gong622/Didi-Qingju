@@ -1,0 +1,12 @@
+# user-service 测试环境增量覆盖
+server:
+  http:
+    addr: 0.0.0.0:8100
+  grpc:
+    addr: 0.0.0.0:9100
+
+data:
+  database:
+    source: "root:root123@tcp(qingju-mysql:3306)/qingju_user?charset=utf8mb4&parseTime=True&loc=Local"
+  redis:
+    addr: "qingju-redis:6379"

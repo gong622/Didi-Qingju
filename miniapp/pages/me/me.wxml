@@ -1,0 +1,5 @@
+<view class="container">
+  <view class="title">我的</view>
+  <view class="placeholder">占位页：登录 / 个人资料待接入</view>
+  <button type="primary" bindtap="onLoginTap">登录</button>
+</view>

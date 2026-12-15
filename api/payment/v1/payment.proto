@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package payment.v1;
+
+option go_package = "qingju-bike/api/payment/v1;v1";
+
+import "google/api/annotations.proto";
+
+// PaymentService 支付服务：创建支付、查询、退款
+service PaymentService {
+  // CreatePayment 创建支付单（微信/支付宝占位）
+  rpc CreatePayment (CreatePaymentRequest) returns (CreatePaymentReply) {
+    option (google.api.http) = {
+      post: "/api/v1/payments"
+      body: "*"
+    };
+  }
+
+  // QueryPayment 查询支付状态
+  rpc QueryPayment (QueryPaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      get: "/api/v1/payments/{payment_id}"
+    };
+  }
+
+  // Refund 发起退款
+  rpc Refund (RefundRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/api/v1/payments/{payment_id}/refund"
+      body: "*"
+    };
+  }
+}
+
+// Payment 支付单实体
+message Payment {
+  int64 payment_id = 1;
+  int64 order_id = 2;
+  int64 user_id = 3;
+  string channel = 4;     // wechat / alipay / mock
+  int64 amount_cent = 5;
+  int32 status = 6;       // 0=待支付 1=成功 2=失败 3=已退款
+  string transaction_id = 7; // 渠道流水号
+  int64 created_at = 8;
+  int64 paid_at = 9;
+}
+
+message CreatePaymentRequest {
+  int64 order_id = 1;
+  int64 user_id = 2;
+  string channel = 3;
+  int64 amount_cent = 4;
+}
+
+message CreatePaymentReply {
+  int64 payment_id = 1;
+  string pay_params = 2; // 渠道拉起参数（占位）
+}
+
+message QueryPaymentRequest {
+  int64 payment_id = 1;
+}
+
+message RefundRequest {
+  int64 payment_id = 1;
+  int64 refund_amount_cent = 2;
+  string reason = 3;
+}

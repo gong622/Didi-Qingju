@@ -1,0 +1,11 @@
+# 各服务共用配置（JWT 密钥等敏感信息建议改用 Secret）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qingju-common-config
+  namespace: qingju
+data:
+  APP_ENV: "prod"
+  MYSQL_HOST: "qingju-mysql.qingju.svc.cluster.local"
+  MYSQL_PORT: "3306"
+  REDIS_ADDR: "qingju-redis.qingju.svc.cluster.local:6379"

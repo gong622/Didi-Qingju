@@ -1,0 +1,6 @@
+# order-service 测试环境增量覆盖
+data:
+  database:
+    source: "root:root123@tcp(qingju-mysql:3306)/qingju_order?charset=utf8mb4&parseTime=True&loc=Local"
+  redis:
+    addr: "qingju-redis:6379"

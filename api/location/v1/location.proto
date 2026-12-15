@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package location.v1;
+
+option go_package = "qingju-bike/api/location/v1;v1";
+
+import "google/api/annotations.proto";
+import "api/common/v1/common.proto";
+
+// LocationService 定位服务：轨迹上报、实时位置查询
+service LocationService {
+  // UploadLocation 上报骑行轨迹点
+  rpc UploadLocation (UploadLocationRequest) returns (common.v1.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/locations"
+      body: "*"
+    };
+  }
+
+  // GetLatestLocation 查询订单最新位置
+  rpc GetLatestLocation (GetLatestLocationRequest) returns (LocationPoint) {
+    option (google.api.http) = {
+      get: "/api/v1/locations/orders/{order_id}/latest"
+    };
+  }
+
+  // GetTrack 查询订单完整轨迹
+  rpc GetTrack (GetTrackRequest) returns (GetTrackReply) {
+    option (google.api.http) = {
+      get: "/api/v1/locations/orders/{order_id}/track"
+    };
+  }
+}
+
+// LocationPoint 轨迹点
+message LocationPoint {
+  int64 order_id = 1;
+  double latitude = 2;
+  double longitude = 3;
+  int64 reported_at = 4; // Unix 秒
+}
+
+message UploadLocationRequest {
+  int64 order_id = 1;
+  double latitude = 2;
+  double longitude = 3;
+}
+
+message GetLatestLocationRequest {
+  int64 order_id = 1;
+}
+
+message GetTrackRequest {
+  int64 order_id = 1;
+  int64 from_time = 2; // 可选，Unix 秒
+  int64 to_time = 3;
+}
+
+message GetTrackReply {
+  repeated LocationPoint points = 1;
+}

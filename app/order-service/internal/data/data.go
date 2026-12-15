@@ -1,0 +1,159 @@
+// Package data 数据访问层：订单仓储。
+package data
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/go-kratos/kratos/v2/log"
+	"gorm.io/gorm"
+
+	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/app/order-service/internal/conf"
+	pkgmysql "qingju-bike/pkg/database/mysql"
+)
+
+// OrderPO 订单表模型（表 orders）
+type OrderPO struct {
+	ID              int64  `gorm:"primaryKey"`
+	UserID          int64  `gorm:"index"`
+	BikeNo          string `gorm:"size:32"`
+	Status          int32  `gorm:"index"`
+	StartLatitude   float64
+	StartLongitude  float64
+	EndLatitude     float64
+	EndLongitude    float64
+	StartTime       time.Time
+	EndTime         time.Time
+	DurationMinutes int64
+	FeeCent         int64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+func (OrderPO) TableName() string { return "orders" }
+
+// Data 数据层依赖集合
+type Data struct {
+	db  *gorm.DB
+	log *log.Helper
+}
+
+// NewData 打开 MySQL 连接并建表（订单服务暂不直接依赖 Redis）
+func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
+	logHelper := log.NewHelper(log.With(logger, "module", "data"))
+	if c == nil || c.Database == nil || c.Database.Source == "" {
+		return nil, func() {}, fmt.Errorf("data.database.source is empty, check configs")
+	}
+	db, err := pkgmysql.New(pkgmysql.Config{
+		DSN:             c.Database.Source,
+		MaxOpenConns:    int(c.Database.MaxOpenConns),
+		MaxIdleConns:    int(c.Database.MaxIdleConns),
+		ConnMaxLifetime: time.Hour,
+		Debug:           c.Database.Debug,
+	})
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := db.AutoMigrate(&OrderPO{}); err != nil {
+		return nil, func() {}, fmt.Errorf("auto migrate orders: %w", err)
+	}
+	cleanup := func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	}
+	return &Data{db: db, log: logHelper}, cleanup, nil
+}
+
+// --- OrderRepo 实现 ---
+
+type orderRepository struct {
+	data *Data
+}
+
+// NewOrderRepo 构造订单仓储
+func NewOrderRepo(data *Data) biz.OrderRepo {
+	return &orderRepository{data: data}
+}
+
+func toOrderPO(o *biz.Order) *OrderPO {
+	return &OrderPO{
+		ID:              o.ID,
+		UserID:          o.UserID,
+		BikeNo:          o.BikeNo,
+		Status:          o.Status,
+		StartLatitude:   o.StartLatitude,
+		StartLongitude:  o.StartLongitude,
+		EndLatitude:     o.EndLatitude,
+		EndLongitude:    o.EndLongitude,
+		StartTime:       o.StartTime,
+		EndTime:         o.EndTime,
+		DurationMinutes: o.DurationMinutes,
+		FeeCent:         o.FeeCent,
+	}
+}
+
+func toOrder(po *OrderPO) *biz.Order {
+	return &biz.Order{
+		ID:              po.ID,
+		UserID:          po.UserID,
+		BikeNo:          po.BikeNo,
+		Status:          po.Status,
+		StartLatitude:   po.StartLatitude,
+		StartLongitude:  po.StartLongitude,
+		EndLatitude:     po.EndLatitude,
+		EndLongitude:    po.EndLongitude,
+		StartTime:       po.StartTime,
+		EndTime:         po.EndTime,
+		DurationMinutes: po.DurationMinutes,
+		FeeCent:         po.FeeCent,
+	}
+}
+
+func (r *orderRepository) Save(ctx context.Context, o *biz.Order) error {
+	return r.data.db.WithContext(ctx).Create(toOrderPO(o)).Error
+}
+
+func (r *orderRepository) FindByID(ctx context.Context, id int64) (*biz.Order, error) {
+	var po OrderPO
+	if err := r.data.db.WithContext(ctx).First(&po, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return toOrder(&po), nil
+}
+
+func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
+	return r.data.db.WithContext(ctx).Model(&OrderPO{}).
+		Where("id = ?", o.ID).
+		Updates(map[string]interface{}{
+			"status":           o.Status,
+			"end_latitude":     o.EndLatitude,
+			"end_longitude":    o.EndLongitude,
+			"end_time":         o.EndTime,
+			"duration_minutes": o.DurationMinutes,
+			"fee_cent":         o.FeeCent,
+		}).Error
+}
+
+func (r *orderRepository) ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*biz.Order, int64, error) {
+	var total int64
+	if err := r.data.db.WithContext(ctx).Model(&OrderPO{}).
+		Where("user_id = ?", userID).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var pos []OrderPO
+	if err := r.data.db.WithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("start_time DESC").
+		Offset(offset).Limit(limit).
+		Find(&pos).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]*biz.Order, 0, len(pos))
+	for i := range pos {
+		out = append(out, toOrder(&pos[i]))
+	}
+	return out, total, nil
+}

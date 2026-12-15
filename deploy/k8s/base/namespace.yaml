@@ -1,0 +1,7 @@
+# k8s 基础资源：命名空间
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: qingju
+  labels:
+    app.kubernetes.io/part-of: qingju-bike

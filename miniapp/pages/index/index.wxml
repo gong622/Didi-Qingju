@@ -1,0 +1,5 @@
+<view class="container">
+  <view class="title">青桔骑行</view>
+  <view class="placeholder">{{hint}}</view>
+  <button type="primary" bindtap="goScan">扫码用车</button>
+</view>

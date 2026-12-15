@@ -1,0 +1,62 @@
+# user-service 部署模板（其余服务按此模板复制，替换名称/端口/镜像即可）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: qingju
+  labels:
+    app: user-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: user-service
+  template:
+    metadata:
+      labels:
+        app: user-service
+    spec:
+      containers:
+        - name: user-service
+          image: registry.example.com/qingju/user-service:v0.1.0  # 替换为真实镜像
+          ports:
+            - containerPort: 8100  # HTTP
+            - containerPort: 9100  # gRPC
+          envFrom:
+            - configMapRef:
+                name: qingju-common-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: qingju
+spec:
+  selector:
+    app: user-service
+  ports:
+    - name: http
+      port: 8100
+      targetPort: 8100
+    - name: grpc
+      port: 9100
+      targetPort: 9100

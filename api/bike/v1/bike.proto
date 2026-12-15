@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package bike.v1;
+
+option go_package = "qingju-bike/api/bike/v1;v1";
+
+import "google/api/annotations.proto";
+import "api/common/v1/common.proto";
+
+// BikeService 车辆服务：扫码开锁、状态上报、附近车辆
+service BikeService {
+  // ScanBike 扫码获取车辆信息
+  rpc ScanBike (ScanBikeRequest) returns (Bike) {
+    option (google.api.http) = {
+      get: "/api/v1/bikes/scan/{bike_no}"
+    };
+  }
+
+  // ReportBikeStatus 上报车辆状态（开锁/关锁/上报故障）
+  rpc ReportBikeStatus (ReportBikeStatusRequest) returns (common.v1.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/bikes/{bike_no}/status"
+      body: "*"
+    };
+  }
+
+  // GetNearbyBikes 查询附近可用车辆（Redis GEO）
+  rpc GetNearbyBikes (GetNearbyBikesRequest) returns (GetNearbyBikesReply) {
+    option (google.api.http) = {
+      get: "/api/v1/bikes/nearby"
+    };
+  }
+
+  // GetBike 查询车辆详情
+  rpc GetBike (GetBikeRequest) returns (Bike) {
+    option (google.api.http) = {
+      get: "/api/v1/bikes/{bike_no}"
+    };
+  }
+}
+
+// Bike 车辆实体
+message Bike {
+  int64 bike_id = 1;
+  string bike_no = 2;    // 车辆编号（车身二维码）
+  int32 status = 3;      // 0=可骑行 1=骑行中 2=故障 3=维护中
+  double battery = 4;    // 电量百分比（电单车）
+  double latitude = 5;
+  double longitude = 6;
+  int64 updated_at = 7;
+}
+
+message ScanBikeRequest {
+  string bike_no = 1;
+}
+
+message ReportBikeStatusRequest {
+  string bike_no = 1;
+  int32 status = 2;
+  double latitude = 3;
+  double longitude = 4;
+}
+
+message GetNearbyBikesRequest {
+  double latitude = 1;
+  double longitude = 2;
+  double radius_km = 3; // 默认 2km
+  int32 limit = 4;      // 默认 20
+}
+
+message GetNearbyBikesReply {
+  repeated NearbyBike bikes = 1;
+}
+
+message NearbyBike {
+  string bike_no = 1;
+  double distance_km = 2;
+  double latitude = 3;
+  double longitude = 4;
+}
+
+message GetBikeRequest {
+  string bike_no = 1;
+}

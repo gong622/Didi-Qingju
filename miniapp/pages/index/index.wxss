@@ -1,0 +1,5 @@
+/* 首页占位样式 */
+.page-index button {
+  margin-top: 40rpx;
+  background-color: #0abf53;
+}

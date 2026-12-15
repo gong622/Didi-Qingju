@@ -1,0 +1,151 @@
+// Package data 数据访问层：数据库连接与仓储实现。
+package data
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/go-kratos/kratos/v2/log"
+	goro "github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
+
+	"qingju-bike/app/user-service/internal/biz"
+	"qingju-bike/app/user-service/internal/conf"
+	pkgmysql "qingju-bike/pkg/database/mysql"
+	pkgredis "qingju-bike/pkg/database/redis"
+)
+
+// UserPO 用户表模型（表 users）
+type UserPO struct {
+	ID           int64  `gorm:"primaryKey"`
+	Phone        string `gorm:"uniqueIndex;size:16"`
+	PasswordHash string `gorm:"size:64"`
+	Salt         string `gorm:"size:32"`
+	Nickname     string `gorm:"size:64"`
+	Avatar       string `gorm:"size:256"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+func (UserPO) TableName() string { return "users" }
+
+// Data 数据层依赖集合
+type Data struct {
+	db    *gorm.DB
+	redis *goro.Client
+	log   *log.Helper
+}
+
+// NewData 打开 MySQL / Redis 连接并建表；Redis 未配置时保持 nil。
+func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
+	logHelper := log.NewHelper(log.With(logger, "module", "data"))
+	if c == nil || c.Database == nil || c.Database.Source == "" {
+		return nil, func() {}, fmt.Errorf("data.database.source is empty, check configs")
+	}
+	db, err := pkgmysql.New(pkgmysql.Config{
+		DSN:             c.Database.Source,
+		MaxOpenConns:    int(c.Database.MaxOpenConns),
+		MaxIdleConns:    int(c.Database.MaxIdleConns),
+		ConnMaxLifetime: time.Hour,
+		Debug:           c.Database.Debug,
+	})
+	if err != nil {
+		return nil, func() {}, err
+	}
+	if err := db.AutoMigrate(&UserPO{}); err != nil {
+		return nil, func() {}, fmt.Errorf("auto migrate users: %w", err)
+	}
+	cleanup := func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	}
+	d := &Data{db: db, log: logHelper}
+	if c.Redis != nil && c.Redis.Addr != "" {
+		cli, err := pkgredis.New(pkgredis.Config{
+			Addr:     c.Redis.Addr,
+			Password: c.Redis.Password,
+			DB:       int(c.Redis.Db),
+			PoolSize: int(c.Redis.PoolSize),
+		})
+		if err != nil {
+			// Redis 属弱依赖：记录日志不阻断启动
+			logHelper.Warnf("redis disabled: %v", err)
+		} else {
+			d.redis = cli
+			cleanup = func() {
+				_ = cli.Close()
+				if sqlDB, err := db.DB(); err == nil {
+					_ = sqlDB.Close()
+				}
+			}
+		}
+	}
+	return d, cleanup, nil
+}
+
+// --- UserRepo 实现 ---
+
+// userRepository biz.UserRepo 的 GORM 实现
+type userRepository struct {
+	data *Data
+}
+
+// NewUserRepo 构造用户仓储
+func NewUserRepo(data *Data) biz.UserRepo {
+	return &userRepository{data: data}
+}
+
+func toPO(u *biz.User) *UserPO {
+	return &UserPO{
+		ID:           u.ID,
+		Phone:        u.Phone,
+		PasswordHash: u.PasswordHash,
+		Salt:         u.Salt,
+		Nickname:     u.Nickname,
+		Avatar:       u.Avatar,
+	}
+}
+
+func toBiz(po *UserPO) *biz.User {
+	return &biz.User{
+		ID:           po.ID,
+		Phone:        po.Phone,
+		PasswordHash: po.PasswordHash,
+		Salt:         po.Salt,
+		Nickname:     po.Nickname,
+		Avatar:       po.Avatar,
+		CreatedAt:    po.CreatedAt,
+		UpdatedAt:    po.UpdatedAt,
+	}
+}
+
+func (r *userRepository) Save(ctx context.Context, u *biz.User) error {
+	return r.data.db.WithContext(ctx).Create(toPO(u)).Error
+}
+
+func (r *userRepository) FindByID(ctx context.Context, id int64) (*biz.User, error) {
+	var po UserPO
+	if err := r.data.db.WithContext(ctx).First(&po, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return toBiz(&po), nil
+}
+
+func (r *userRepository) FindByPhone(ctx context.Context, phone string) (*biz.User, error) {
+	var po UserPO
+	if err := r.data.db.WithContext(ctx).First(&po, "phone = ?", phone).Error; err != nil {
+		return nil, err
+	}
+	return toBiz(&po), nil
+}
+
+func (r *userRepository) Update(ctx context.Context, u *biz.User) error {
+	return r.data.db.WithContext(ctx).Model(&UserPO{}).
+		Where("id = ?", u.ID).
+		Updates(map[string]interface{}{
+			"nickname": u.Nickname,
+			"avatar":   u.Avatar,
+		}).Error
+}
