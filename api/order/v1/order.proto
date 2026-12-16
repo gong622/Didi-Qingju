@@ -55,9 +55,13 @@ message Order {
   int64 start_time = 7;      // Unix 秒
   int64 end_time = 8;
   int64 duration_minutes = 9; // 骑行时长（分钟）
-  int64 fee_cent = 10;        // 计费金额（分）
+  int64 fee_cent = 10;        // 计费金额（分，券抵扣前）
   int32 pay_status = 11;      // 支付状态：0=待支付 1=已支付
   int64 payment_id = 12;      // 关联支付单 ID（未创建时为 0）
+  int64 discount_cent = 13;   // 优惠券抵扣金额（分，0=未用券）
+  int64 user_coupon_id = 14;  // 使用的用户券 ID（0=未用券）
+  int64 pay_amount_cent = 15; // 实付金额（分）= fee_cent - discount_cent + handling_fee_cent
+  int64 handling_fee_cent = 16; // 挪车费（分，固定 1000=10 元；0=在还车点正常还车）
 }
 
 message CreateOrderRequest {
@@ -75,6 +79,8 @@ message FinishOrderRequest {
   int64 order_id = 1;
   double latitude = 2;  // 还车位置
   double longitude = 3;
+  int64 user_coupon_id = 4; // 结算使用的优惠券 ID（0=不使用）
+  bool force = 5;           // 强制还车：不在还车点（含运营区外）时仍还车，加收挪车费
 }
 
 message ListUserOrdersRequest {

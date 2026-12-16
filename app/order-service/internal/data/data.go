@@ -28,6 +28,9 @@ type OrderPO struct {
 	EndTime         *time.Time // 骑行结束时间；未完成为 NULL（避免零值 time.Time 写库报错）
 	DurationMinutes int64
 	FeeCent         int64
+	DiscountCent    int64 // 优惠券抵扣金额（分，0=未用券）
+	UserCouponID    int64 // 使用的用户券 ID（0=未用券）
+	HandlingFeeCent int64 // 挪车费（分，强制还车时收取，0=正常还车）
 	PayStatus       int32 // 0=待支付 1=已支付
 	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
 	CreatedAt       time.Time
@@ -93,6 +96,9 @@ func toOrderPO(o *biz.Order) *OrderPO {
 		StartTime:       o.StartTime,
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
+		DiscountCent:    o.DiscountCent,
+		UserCouponID:    o.UserCouponID,
+		HandlingFeeCent: o.HandlingFeeCent,
 		PayStatus:       o.PayStatus,
 		PaymentID:       o.PaymentID,
 	}
@@ -115,6 +121,9 @@ func toOrder(po *OrderPO) *biz.Order {
 		StartTime:       po.StartTime,
 		DurationMinutes: po.DurationMinutes,
 		FeeCent:         po.FeeCent,
+		DiscountCent:    po.DiscountCent,
+		UserCouponID:    po.UserCouponID,
+		HandlingFeeCent: po.HandlingFeeCent,
 		PayStatus:       po.PayStatus,
 		PaymentID:       po.PaymentID,
 	}
@@ -140,14 +149,17 @@ func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
 	return r.data.db.WithContext(ctx).Model(&OrderPO{}).
 		Where("id = ?", o.ID).
 		Updates(map[string]interface{}{
-			"status":           o.Status,
-			"end_latitude":     o.EndLatitude,
-			"end_longitude":    o.EndLongitude,
-			"end_time":         o.EndTime,
-			"duration_minutes": o.DurationMinutes,
-			"fee_cent":         o.FeeCent,
-			"pay_status":       o.PayStatus,
-			"payment_id":       o.PaymentID,
+			"status":            o.Status,
+			"end_latitude":      o.EndLatitude,
+			"end_longitude":     o.EndLongitude,
+			"end_time":          o.EndTime,
+			"duration_minutes":  o.DurationMinutes,
+			"fee_cent":          o.FeeCent,
+			"discount_cent":     o.DiscountCent,
+			"user_coupon_id":    o.UserCouponID,
+			"handling_fee_cent": o.HandlingFeeCent,
+			"pay_status":        o.PayStatus,
+			"payment_id":        o.PaymentID,
 		}).Error
 }
 

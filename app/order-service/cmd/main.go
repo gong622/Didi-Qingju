@@ -17,6 +17,7 @@ import (
 	"qingju-bike/app/order-service/internal/data"
 	"qingju-bike/app/order-service/internal/server"
 	"qingju-bike/app/order-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -49,6 +50,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
@@ -70,10 +72,11 @@ func main() {
 
 	// 服务间 gRPC 依赖：地址来自 configs clients 段，空则跳过该依赖
 	ctx := context.Background()
-	var bikeAddr, paymentAddr string
+	var bikeAddr, paymentAddr, activityAddr string
 	if bc.Clients != nil {
 		bikeAddr = bc.Clients.BikeAddr
 		paymentAddr = bc.Clients.PaymentAddr
+		activityAddr = bc.Clients.ActivityAddr
 	}
 	bikeClient, bikeCleanup, err := data.NewBikeClient(ctx, bikeAddr)
 	if err != nil {
@@ -85,8 +88,13 @@ func main() {
 		panic(err)
 	}
 	defer paymentCleanup()
+	activityClient, activityCleanup, err := data.NewActivityClient(ctx, activityAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer activityCleanup()
 
-	useCase := biz.NewOrderUseCase(data.NewOrderRepo(dataLayer), bikeClient, paymentClient, logger)
+	useCase := biz.NewOrderUseCase(data.NewOrderRepo(dataLayer), bikeClient, paymentClient, activityClient, logger)
 	svc := service.NewOrderService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

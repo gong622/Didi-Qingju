@@ -14,10 +14,11 @@ message Bootstrap {
 
 // Clients 服务间 gRPC 依赖地址
 message Clients {
-  string bike_addr = 1;    // bike-service gRPC
-  string order_addr = 2;   // order-service gRPC
-  string payment_addr = 3; // payment-service gRPC
-  string user_addr = 4;    // user-service gRPC
+  string bike_addr = 1;     // bike-service gRPC
+  string order_addr = 2;    // order-service gRPC
+  string payment_addr = 3;  // payment-service gRPC
+  string user_addr = 4;     // user-service gRPC
+  string activity_addr = 5; // activity-service gRPC
 }
 
 message Server {

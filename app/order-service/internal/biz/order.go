@@ -37,9 +37,28 @@ type Order struct {
 	StartTime       time.Time
 	EndTime         time.Time
 	DurationMinutes int64
-	FeeCent         int64
-	PayStatus       int32 // 0=待支付 1=已支付
-	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
+	FeeCent         int64       // 计费金额（分，券抵扣前）
+	DiscountCent    int64       // 优惠券抵扣金额（分，0=未用券）
+	UserCouponID    int64       // 使用的用户券 ID（0=未用券）
+	HandlingFeeCent int64       // 挪车费（分，强制还车时收取，0=正常还车）
+	PayStatus       int32       // 0=待支付 1=已支付
+	PaymentID       int64       // 关联支付单 ID（未创建时为 0）
+}
+
+// ForceReturnFeeCent 强制还车挪车费（不在还车点/运营区外还车时加收，固定 10 元）
+const ForceReturnFeeCent = 1000
+
+// PayAmount 实付金额（分）= 计费 - 抵扣（不足最低收费按最低收费计）+ 挪车费
+func (o *Order) PayAmount() int64 {
+	d := o.DiscountCent
+	if d > o.FeeCent {
+		d = o.FeeCent
+	}
+	pay := o.FeeCent - d
+	if pay < MinChargeCent {
+		pay = MinChargeCent
+	}
+	return pay + o.HandlingFeeCent
 }
 
 // OrderRepo 数据访问接口
@@ -77,40 +96,96 @@ type PaymentClient interface {
 	CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (paymentID int64, payParams string, err error)
 }
 
+// CouponInfo 跨服务核销返回的券模板摘要
+type CouponInfo struct {
+	CouponID      int64
+	Title         string
+	AmountCent    int64 // 抵扣金额（分）
+	ThresholdCent int64 // 使用门槛（分）
+}
+
+// ActivityClient activity-service gRPC 客户端接口（data 层实现；nil 表示未配置、不可用券）
+type ActivityClient interface {
+	// UseCoupon 核销用户券（activity-service 校验归属/状态/有效期/门槛并原子置已使用），返回券模板摘要
+	UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*CouponInfo, error)
+}
+
 // OrderUseCase 订单用例
 type OrderUseCase struct {
-	repo    OrderRepo
-	bike    BikeClient    // 可为 nil（弱依赖）
-	payment PaymentClient // 可为 nil（弱依赖）
-	log     *log.Helper
+	repo     OrderRepo
+	bike     BikeClient     // 可为 nil（弱依赖）
+	payment  PaymentClient  // 可为 nil（弱依赖）
+	activity ActivityClient // 可为 nil（弱依赖：未配置时用券结算直接报错）
+	log      *log.Helper
 }
 
 // NewOrderUseCase 构造用例
-func NewOrderUseCase(repo OrderRepo, bike BikeClient, payment PaymentClient, logger log.Logger) *OrderUseCase {
+func NewOrderUseCase(repo OrderRepo, bike BikeClient, payment PaymentClient, activity ActivityClient, logger log.Logger) *OrderUseCase {
 	return &OrderUseCase{
-		repo:    repo,
-		bike:    bike,
-		payment: payment,
-		log:     log.NewHelper(log.With(logger, "module", "biz/order")),
+		repo:     repo,
+		bike:     bike,
+		payment:  payment,
+		activity: activity,
+		log:      log.NewHelper(log.With(logger, "module", "biz/order")),
 	}
 }
 
-// 计费规则（骨架占位）：起步价 150 分（含 15 分钟），之后每 15 分钟 100 分
+// 计费规则（2026-12 调价基准：开锁时刻规则生效，中途调价不影响当前订单）：
+// 人力单车——工作日 1.5 元含 30 分钟，超后每 15 分钟 1 元，封顶 15 元；
+// 周末/法定节假日 1.8 元含 30 分钟，超后每 15 分钟 1 元，封顶 18 元；
+// 时长向上取整到计费周期；结算后不足最低收费按最低收费计。
 const (
-	BaseFeeCent        = 150
-	baseDurationMinute = 15
+	baseDurationMinute = 30
 	unitFeeCent        = 100
 	unitDurationMinute = 15
+
+	weekdayBaseFeeCent = 150  // 工作日起步价（分）
+	weekdayCapCent     = 1500 // 工作日单次基础费封顶（分）
+	holidayBaseFeeCent = 180  // 周末/节假日起步价（分）
+	holidayCapCent     = 1800 // 周末/节假日单次基础费封顶（分）
+
+	// MinChargeCent 最低收费：结算金额不足 0.5 元按 0.5 元计（含券抵扣后）
+	MinChargeCent = 50
 )
 
-// CalculateFee 按骑行时长计费（分）
-func CalculateFee(minutes int64) int64 {
+// holidayDates 法定节假日日历（CST 日期 YYYY-MM-DD）。骨架期默认为空，
+// 后续由运营配置（配置中心/管理后台下发），不影响周末档判断。
+var holidayDates = map[string]bool{}
+
+// SetHolidayDates 配置法定节假日（YYYY-MM-DD），供运营下发与测试使用
+func SetHolidayDates(dates []string) {
+	holidayDates = make(map[string]bool, len(dates))
+	for _, d := range dates {
+		holidayDates[d] = true
+	}
+}
+
+// IsHolidayRate 按开锁时刻判断是否走周末/节假日费率档（东八区）
+func IsHolidayRate(start time.Time) bool {
+	local := start.In(time.FixedZone("CST", 8*3600))
+	if holidayDates[local.Format("2006-01-02")] {
+		return true
+	}
+	wd := local.Weekday()
+	return wd == time.Saturday || wd == time.Sunday
+}
+
+// CalculateFee 按开锁时刻档位与骑行时长计费（分）：起步含 30 分钟，超出向上取整到 15 分钟周期，封顶
+func CalculateFee(start time.Time, minutes int64) int64 {
+	var baseFee, capCent int64 = weekdayBaseFeeCent, weekdayCapCent
+	if IsHolidayRate(start) {
+		baseFee, capCent = holidayBaseFeeCent, holidayCapCent
+	}
 	if minutes <= baseDurationMinute {
-		return BaseFeeCent
+		return baseFee
 	}
 	extra := minutes - baseDurationMinute
 	units := (extra + unitDurationMinute - 1) / unitDurationMinute
-	return BaseFeeCent + units*unitFeeCent
+	fee := baseFee + units*unitFeeCent
+	if fee > capCent {
+		fee = capCent
+	}
+	return fee
 }
 
 // Create 开锁骑行后创建订单；通过 gRPC 向 bike-service 校验车辆可用性与运营区
@@ -170,8 +245,9 @@ func (uc *OrderUseCase) Get(ctx context.Context, id int64, userID int64) (*Order
 	return o, nil
 }
 
-// Finish 结束骑行：校验还车点、写终态并计费
-func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat, lng float64) (*Order, error) {
+// Finish 结束骑行：校验还车点、写终态并计费；userCouponID>0 时先核销优惠券再按实付金额建支付单。
+// 不在还车点（含运营区外）时：force=false 拒绝并引导前往还车点；force=true 加收挪车费强制还车。
+func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat, lng float64, userCouponID int64, force bool) (*Order, error) {
 	o, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.OrderNotFound("order %d", id)
@@ -182,36 +258,62 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 	if o.Status != OrderStatusRiding {
 		return nil, errors.OrderStateInvalid("order %d not riding", id)
 	}
-	// 还车位置必须在还车点判定半径内（未配置 bike-service 时跳过）
+	// 还车位置必须在还车点判定半径内（未配置 bike-service 时跳过）；
+	// 不在还车点时 force=true 视为强制还车，加收挪车费后放行（运营区外同样允许）
 	if uc.bike != nil {
 		check, err := uc.bike.ValidateLocation(ctx, lat, lng)
 		if err != nil {
 			return nil, errors.Internal("validate location: %v", err)
 		}
 		if !check.Parkable {
-			return nil, errors.OutOfFence("不在还车点范围内，距最近还车点「%s」约 %.0f 米，请挪车后重试",
-				check.NearestName, check.NearestDistM)
+			if !force {
+				return nil, errors.OutOfFence("不在还车点范围内，距最近还车点「%s」约 %.0f 米，请挪车后重试或选择强制还车",
+					check.NearestName, check.NearestDistM)
+			}
+			o.HandlingFeeCent = ForceReturnFeeCent
+		}
+	}
+	// 先算费、校验券（纯计算 + 跨服务校验），全部通过后才写订单终态，避免校验失败污染订单状态
+	endTime := time.Now()
+	duration := int64(endTime.Sub(o.StartTime).Minutes())
+	if duration < 1 {
+		duration = 1
+	}
+	// 计费按开锁时刻的费率档（中途调价不影响当前订单）
+	fee := CalculateFee(o.StartTime, duration)
+	discount := int64(0)
+	if userCouponID > 0 {
+		if uc.activity == nil {
+			return nil, errors.BadRequest("coupon service unavailable, settle without coupon")
+		}
+		info, err := uc.activity.UseCoupon(ctx, userCouponID, o.UserID, fee)
+		if err != nil {
+			return nil, err
+		}
+		discount = info.AmountCent
+		if discount > fee {
+			discount = fee // 抵扣封顶为计费金额
 		}
 	}
 	o.Status = OrderStatusFinished
 	o.EndLatitude = lat
 	o.EndLongitude = lng
-	o.EndTime = time.Now()
-	o.DurationMinutes = int64(o.EndTime.Sub(o.StartTime).Minutes())
-	if o.DurationMinutes < 1 {
-		o.DurationMinutes = 1
-	}
-	o.FeeCent = CalculateFee(o.DurationMinutes)
+	o.EndTime = endTime
+	o.DurationMinutes = duration
+	o.FeeCent = fee
 	o.PayStatus = OrderPayStatusUnpaid
+	o.DiscountCent = discount
+	o.UserCouponID = userCouponID
 	// 先向 payment-service 创建支付单（两段式模拟支付：mock 渠道建单为待支付，
 	// 用户再经 /payments/{id}/mock/confirm 触发渠道回调），成功则把支付单 ID 落到订单上
-	if uc.payment != nil && o.FeeCent > 0 {
-		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", o.FeeCent)
+	if uc.payment != nil && o.PayAmount() > 0 {
+		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", o.PayAmount())
 		if err != nil {
 			uc.log.WithContext(ctx).Errorf("grpc create payment for order %d: %v", o.ID, err)
 		} else {
 			o.PaymentID = payID
-			uc.log.WithContext(ctx).Infof("payment %d created(pending) for order %d (fee=%d)", payID, o.ID, o.FeeCent)
+			uc.log.WithContext(ctx).Infof("payment %d created(pending) for order %d (fee=%d discount=%d pay=%d)",
+				payID, o.ID, o.FeeCent, o.DiscountCent, o.PayAmount())
 		}
 	}
 	if err := uc.repo.Update(ctx, o); err != nil {
@@ -223,7 +325,7 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 			uc.log.WithContext(ctx).Warnf("grpc set bike %s idle: %v", o.BikeNo, err)
 		}
 	}
-	uc.log.WithContext(ctx).Infof("order finished, id=%d fee=%d payment_id=%d", o.ID, o.FeeCent, o.PaymentID)
+	uc.log.WithContext(ctx).Infof("order finished, id=%d fee=%d discount=%d handling=%d payment_id=%d", o.ID, o.FeeCent, o.DiscountCent, o.HandlingFeeCent, o.PaymentID)
 	return o, nil
 }
 

@@ -34,6 +34,10 @@ func toOrderPB(o *biz.Order) *v1.Order {
 		EndTime:         o.EndTime.Unix(),
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
+		DiscountCent:    o.DiscountCent,
+		UserCouponId:    o.UserCouponID,
+		HandlingFeeCent: o.HandlingFeeCent,
+		PayAmountCent:   o.PayAmount(),
 		PayStatus:       o.PayStatus,
 		PaymentId:       o.PaymentID,
 	}
@@ -57,9 +61,9 @@ func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*
 	return toOrderPB(o), nil
 }
 
-// FinishOrder 结束骑行
+// FinishOrder 结束骑行（user_coupon_id>0 时用券结算抵扣）
 func (s *OrderService) FinishOrder(ctx context.Context, req *v1.FinishOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Finish(ctx, req.OrderId, pkgauth.UserID(ctx), req.Latitude, req.Longitude)
+	o, err := s.uc.Finish(ctx, req.OrderId, pkgauth.UserID(ctx), req.Latitude, req.Longitude, req.UserCouponId, req.Force)
 	if err != nil {
 		return nil, err
 	}

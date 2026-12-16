@@ -4,6 +4,7 @@ package test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"qingju-bike/app/order-service/internal/biz"
 )
@@ -75,20 +76,38 @@ func (f *fakeBikeClient) ValidateLocation(ctx context.Context, lat, lng float64)
 	return &biz.LocationCheck{InArea: true, Parkable: true, NearestName: "测试还车点", NearestDistM: 10}, nil
 }
 
-// fakePaymentClient 记录创建支付单调用
+// fakePaymentClient 记录创建支付单调用（含金额）
 type fakePaymentClient struct {
 	payments map[int64]int64 // orderID -> paymentID
+	amounts  map[int64]int64 // orderID -> amountCent
 	next     int64
 }
 
 func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (int64, string, error) {
 	f.next++
 	f.payments[orderID] = f.next
+	f.amounts[orderID] = amountCent
 	return f.next, "mock://pay/x", nil
 }
 
+// fakeActivityClient 内存版 activity-service 客户端：核销返回固定券信息，记录调用
+type fakeActivityClient struct {
+	info   *biz.CouponInfo
+	used   []int64 // 成功核销的 userCouponID
+	called int     // 总调用次数（含失败）
+}
+
+func (f *fakeActivityClient) UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*biz.CouponInfo, error) {
+	f.called++
+	if f.info == nil {
+		return nil, errNotFound{}
+	}
+	f.used = append(f.used, userCouponID)
+	return f.info, nil
+}
+
 func TestCreateAndFinish(t *testing.T) {
-	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger())
 	ctx := context.Background()
 
 	o, err := uc.Create(ctx, 1, "BJ001", 39.99, 116.47)
@@ -99,15 +118,21 @@ func TestCreateAndFinish(t *testing.T) {
 		t.Fatalf("status = %d, want riding", o.Status)
 	}
 
-	finished, err := uc.Finish(ctx, o.ID, 0, 39.995, 116.475)
+	finished, err := uc.Finish(ctx, o.ID, 0, 39.995, 116.475, 0, false)
 	if err != nil {
 		t.Fatalf("finish order: %v", err)
 	}
 	if finished.Status != biz.OrderStatusFinished {
 		t.Fatalf("status = %d, want finished", finished.Status)
 	}
-	if finished.FeeCent < biz.BaseFeeCent {
-		t.Fatalf("fee = %d, want >= %d", finished.FeeCent, biz.BaseFeeCent)
+	if finished.FeeCent < 150 { // 两个档位起步价的最小值
+		t.Fatalf("fee = %d, want >= 150", finished.FeeCent)
+	}
+	if finished.DiscountCent != 0 || finished.UserCouponID != 0 {
+		t.Fatalf("discount = %d coupon = %d, want 0/0 (no coupon)", finished.DiscountCent, finished.UserCouponID)
+	}
+	if finished.PayAmount() != finished.FeeCent {
+		t.Fatalf("pay amount = %d, want %d", finished.PayAmount(), finished.FeeCent)
 	}
 }
 
@@ -117,7 +142,7 @@ func TestCreateValidatesBikeViaGRPC(t *testing.T) {
 		"BJ-OK":  {BikeNo: "BJ-OK", Status: 0},
 		"BJ-RID": {BikeNo: "BJ-RID", Status: 1},
 	}}
-	uc := biz.NewOrderUseCase(repo, bike, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(repo, bike, nil, nil, newTestLogger())
 	ctx := context.Background()
 
 	// 可骑行车辆 → 开单成功且通知 bike 置为骑行中
@@ -143,9 +168,9 @@ func TestCreateValidatesBikeViaGRPC(t *testing.T) {
 	}
 
 	// 还车 → 车辆恢复可骑行（坐标回写）+ 自动创建支付单
-	pay := &fakePaymentClient{payments: map[int64]int64{}}
-	uc = biz.NewOrderUseCase(repo, bike, pay, newTestLogger())
-	finished, err := uc.Finish(ctx, o.ID, 0, 0, 0)
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc = biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
+	finished, err := uc.Finish(ctx, o.ID, 0, 0, 0, 0, false)
 	if err != nil {
 		t.Fatalf("finish: %v", err)
 	}
@@ -158,6 +183,9 @@ func TestCreateValidatesBikeViaGRPC(t *testing.T) {
 	if _, ok := pay.payments[o.ID]; !ok {
 		t.Fatal("expected payment created on finish")
 	}
+	if pay.amounts[o.ID] != finished.FeeCent {
+		t.Fatalf("payment amount = %d, want %d", pay.amounts[o.ID], finished.FeeCent)
+	}
 	if finished.FeeCent <= 0 {
 		t.Fatalf("fee = %d, want > 0", finished.FeeCent)
 	}
@@ -169,7 +197,7 @@ func TestCreateRejectsOutOfFence(t *testing.T) {
 		bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}},
 		check: &biz.LocationCheck{InArea: false, Parkable: false, NearestName: "省汇中心", NearestDistM: 1200},
 	}
-	uc := biz.NewOrderUseCase(repo, bike, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(repo, bike, nil, nil, newTestLogger())
 	ctx := context.Background()
 
 	if _, err := uc.Create(ctx, 1, "BJ-OK", 34.0, 113.0); err == nil {
@@ -188,68 +216,161 @@ func TestFinishRejectsNonParkable(t *testing.T) {
 		bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}},
 		check: &biz.LocationCheck{InArea: true, Parkable: false, NearestName: "省汇中心", NearestDistM: 320},
 	}
-	pay := &fakePaymentClient{payments: map[int64]int64{}}
-	uc := biz.NewOrderUseCase(repo, bike, pay, newTestLogger())
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
 	ctx := context.Background()
 
 	o, err := uc.Create(ctx, 1, "BJ-OK", 34.786, 113.687)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := uc.Finish(ctx, o.ID, 0, 34.787, 113.688); err == nil {
+	if _, err := uc.Finish(ctx, o.ID, 0, 34.787, 113.688, 0, false); err == nil {
 		t.Fatal("expected finish outside park point to fail")
 	}
 	// 挪到还车点后成功
 	bike.check = nil
-	if _, err := uc.Finish(ctx, o.ID, 0, 34.786302, 113.687333); err != nil {
+	if _, err := uc.Finish(ctx, o.ID, 0, 34.786302, 113.687333, 0, false); err != nil {
 		t.Fatalf("finish at park point: %v", err)
 	}
 }
 
+func TestFinishForceReturn(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{
+		bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}},
+		check: &biz.LocationCheck{InArea: true, Parkable: false, NearestName: "省汇中心", NearestDistM: 320},
+	}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
+	ctx := context.Background()
+
+	// 区内但不在还车点：force=false 拒绝
+	o, err := uc.Create(ctx, 1, "BJ-OK", 34.786, 113.687)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := uc.Finish(ctx, o.ID, 1, 34.787, 113.688, 0, false); err == nil {
+		t.Fatal("expected non-force finish outside park point to fail")
+	}
+	// force=true：强制还车成功并加收挪车费，支付单金额含挪车费
+	finished, err := uc.Finish(ctx, o.ID, 1, 34.787, 113.688, 0, true)
+	if err != nil {
+		t.Fatalf("force finish: %v", err)
+	}
+	if finished.HandlingFeeCent != biz.ForceReturnFeeCent {
+		t.Fatalf("handling fee = %d, want %d", finished.HandlingFeeCent, biz.ForceReturnFeeCent)
+	}
+	if finished.PayAmount() != finished.FeeCent+biz.ForceReturnFeeCent {
+		t.Fatalf("pay amount = %d, want fee %d + handling %d", finished.PayAmount(), finished.FeeCent, biz.ForceReturnFeeCent)
+	}
+	if pay.amounts[o.ID] != finished.PayAmount() {
+		t.Fatalf("payment amount = %d, want %d", pay.amounts[o.ID], finished.PayAmount())
+	}
+	// 骑到还车点还车：不加收挪车费
+	o2, err := uc.Create(ctx, 1, "BJ-OK", 34.786, 113.687)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	bike.check = nil
+	finished2, err := uc.Finish(ctx, o2.ID, 1, 34.786302, 113.687333, 0, true)
+	if err != nil {
+		t.Fatalf("finish at park point with force flag: %v", err)
+	}
+	if finished2.HandlingFeeCent != 0 {
+		t.Fatalf("handling fee = %d, want 0 at park point", finished2.HandlingFeeCent)
+	}
+	// 运营区外：允许强制还车并加收挪车费
+	o3, err := uc.Create(ctx, 1, "BJ-OK", 34.786, 113.687)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	bike.check = &biz.LocationCheck{InArea: false, Parkable: false, NearestName: "省汇中心", NearestDistM: 1200}
+	finished3, err := uc.Finish(ctx, o3.ID, 1, 34.8, 113.7, 0, true)
+	if err != nil {
+		t.Fatalf("force finish out of fence: %v", err)
+	}
+	if finished3.HandlingFeeCent != biz.ForceReturnFeeCent {
+		t.Fatalf("handling fee = %d, want %d", finished3.HandlingFeeCent, biz.ForceReturnFeeCent)
+	}
+}
+
 func TestFinishRejectsWrongOwner(t *testing.T) {
-	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger())
 	ctx := context.Background()
 	o, _ := uc.Create(ctx, 1, "BJ001", 0, 0)
-	if _, err := uc.Finish(ctx, o.ID, 2, 0, 0); err == nil {
+	if _, err := uc.Finish(ctx, o.ID, 2, 0, 0, 0, false); err == nil {
 		t.Fatal("expected finish by other user to fail")
 	}
-	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0); err != nil {
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
 		t.Fatalf("finish by owner should pass: %v", err)
 	}
 }
 
 func TestCalculateFee(t *testing.T) {
-	if got := biz.CalculateFee(10); got != 150 {
-		t.Fatalf("fee(10min) = %d, want 150", got)
+	// 2026-12-16 周三（工作日）、2026-12-19 周六（周末）
+	cst := time.FixedZone("CST", 8*3600)
+	weekday := time.Date(2026, 12, 16, 10, 0, 0, 0, cst)
+	weekend := time.Date(2026, 12, 19, 10, 0, 0, 0, cst)
+
+	// 工作日：1.5 元含 30 分钟，超后每 15 分钟 1 元，封顶 15 元
+	if got := biz.CalculateFee(weekday, 10); got != 150 {
+		t.Fatalf("fee(wd,10min) = %d, want 150", got)
 	}
-	if got := biz.CalculateFee(16); got != 250 {
-		t.Fatalf("fee(16min) = %d, want 250", got)
+	if got := biz.CalculateFee(weekday, 30); got != 150 {
+		t.Fatalf("fee(wd,30min) = %d, want 150", got)
 	}
-	if got := biz.CalculateFee(31); got != 350 {
-		t.Fatalf("fee(31min) = %d, want 350", got)
+	if got := biz.CalculateFee(weekday, 31); got != 250 {
+		t.Fatalf("fee(wd,31min) = %d, want 250 (ceil to period)", got)
+	}
+	if got := biz.CalculateFee(weekday, 45); got != 250 {
+		t.Fatalf("fee(wd,45min) = %d, want 250", got)
+	}
+	if got := biz.CalculateFee(weekday, 46); got != 350 {
+		t.Fatalf("fee(wd,46min) = %d, want 350", got)
+	}
+	if got := biz.CalculateFee(weekday, 600); got != 1500 {
+		t.Fatalf("fee(wd,600min) = %d, want 1500 (cap)", got)
+	}
+
+	// 周末：1.8 元含 30 分钟，封顶 18 元
+	if got := biz.CalculateFee(weekend, 10); got != 180 {
+		t.Fatalf("fee(we,10min) = %d, want 180", got)
+	}
+	if got := biz.CalculateFee(weekend, 45); got != 280 {
+		t.Fatalf("fee(we,45min) = %d, want 280", got)
+	}
+	if got := biz.CalculateFee(weekend, 600); got != 1800 {
+		t.Fatalf("fee(we,600min) = %d, want 1800 (cap)", got)
+	}
+
+	// 法定节假日（工作日日期配置后按节假日档计费）
+	biz.SetHolidayDates([]string{"2026-12-16"})
+	defer biz.SetHolidayDates(nil)
+	if got := biz.CalculateFee(weekday, 10); got != 180 {
+		t.Fatalf("fee(holiday,10min) = %d, want 180", got)
 	}
 }
 
 func TestFinishNonRidingOrder(t *testing.T) {
-	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger())
 	ctx := context.Background()
 	o, _ := uc.Create(ctx, 1, "BJ001", 0, 0)
-	_, _ = uc.Finish(ctx, o.ID, 0, 0, 0)
-	if _, err := uc.Finish(ctx, o.ID, 0, 0, 0); err == nil {
+	_, _ = uc.Finish(ctx, o.ID, 0, 0, 0, 0, false)
+	if _, err := uc.Finish(ctx, o.ID, 0, 0, 0, 0, false); err == nil {
 		t.Fatal("expected finish finished order to fail")
 	}
 }
 
 func TestConfirmPaidAndIdempotent(t *testing.T) {
 	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
-	uc := biz.NewOrderUseCase(repo, nil, nil, newTestLogger())
+	uc := biz.NewOrderUseCase(repo, nil, nil, nil, newTestLogger())
 	ctx := context.Background()
 
 	o, err := uc.Create(ctx, 1, "BJ001", 0, 0)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false)
 	if err != nil {
 		t.Fatalf("finish: %v", err)
 	}
@@ -285,12 +406,12 @@ func TestConfirmPaidAndIdempotent(t *testing.T) {
 func TestFinishRecordsPaymentID(t *testing.T) {
 	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
 	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
-	pay := &fakePaymentClient{payments: map[int64]int64{}}
-	uc := biz.NewOrderUseCase(repo, bike, pay, newTestLogger())
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
 	ctx := context.Background()
 
 	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
-	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false)
 	if err != nil {
 		t.Fatalf("finish: %v", err)
 	}
@@ -299,5 +420,83 @@ func TestFinishRecordsPaymentID(t *testing.T) {
 	}
 	if finished.PayStatus != biz.OrderPayStatusUnpaid {
 		t.Fatalf("pay status = %d, want unpaid(0) before user pays", finished.PayStatus)
+	}
+}
+
+func TestFinishWithCouponDiscount(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	// 100 分券、无门槛
+	activity := &fakeActivityClient{info: &biz.CouponInfo{CouponID: 1, Title: "立减1元", AmountCent: 100}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 88, false)
+	if err != nil {
+		t.Fatalf("finish with coupon: %v", err)
+	}
+	if finished.UserCouponID != 88 || finished.DiscountCent != 100 {
+		t.Fatalf("coupon = %d discount = %d, want 88/100", finished.UserCouponID, finished.DiscountCent)
+	}
+	if finished.PayAmount() != finished.FeeCent-100 {
+		t.Fatalf("pay amount = %d, want %d", finished.PayAmount(), finished.FeeCent-100)
+	}
+	if pay.amounts[o.ID] != finished.PayAmount() {
+		t.Fatalf("payment amount = %d, want discounted %d", pay.amounts[o.ID], finished.PayAmount())
+	}
+	if len(activity.used) != 1 || activity.used[0] != 88 {
+		t.Fatalf("used coupons = %v, want [88]", activity.used)
+	}
+}
+
+func TestFinishCouponCappedAtFee(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	// 500 分券 > 起步价 → 抵扣封顶为计费金额，实付走最低收费 0.5 元
+	activity := &fakeActivityClient{info: &biz.CouponInfo{CouponID: 2, Title: "5元大券", AmountCent: 500}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 77, false)
+	if err != nil {
+		t.Fatalf("finish with big coupon: %v", err)
+	}
+	if finished.PayAmount() != biz.MinChargeCent {
+		t.Fatalf("pay amount = %d, want %d (min charge after full coupon)", finished.PayAmount(), biz.MinChargeCent)
+	}
+	if finished.DiscountCent != finished.FeeCent {
+		t.Fatalf("discount = %d, want capped %d", finished.DiscountCent, finished.FeeCent)
+	}
+	if pay.amounts[o.ID] != biz.MinChargeCent {
+		t.Fatalf("payment amount = %d, want %d", pay.amounts[o.ID], biz.MinChargeCent)
+	}
+}
+
+func TestFinishCouponServiceFailureKeepsRiding(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	activity := &fakeActivityClient{} // info 为空 → 核销报错（券无效）
+	uc := biz.NewOrderUseCase(repo, bike, nil, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 66, false); err == nil {
+		t.Fatal("expected finish with invalid coupon to fail")
+	}
+	// 订单仍是骑行中（未写终态），可不用券重试
+	o2, err := repo.FindByID(ctx, o.ID)
+	if err != nil {
+		t.Fatalf("find order: %v", err)
+	}
+	if o2.Status != biz.OrderStatusRiding {
+		t.Fatalf("status = %d, want riding after failed coupon settle", o2.Status)
+	}
+	// 不用券重试成功
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish without coupon: %v", err)
 	}
 }

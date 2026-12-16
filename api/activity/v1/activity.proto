@@ -38,6 +38,14 @@ service ActivityService {
       get: "/api/v1/users/{user_id}/coupons"
     };
   }
+
+  // UseCoupon 核销优惠券（结算抵扣；校验归属/状态/有效期/门槛并原子置为已使用）
+  rpc UseCoupon (UseCouponRequest) returns (UseCouponReply) {
+    option (google.api.http) = {
+      post: "/api/v1/user-coupons/{user_coupon_id}/use"
+      body: "*"
+    };
+  }
 }
 
 // Coupon 优惠券模板
@@ -90,4 +98,15 @@ message ListUserCouponsRequest {
 message ListUserCouponsReply {
   repeated UserCoupon coupons = 1;
   common.v1.PageResponse page = 2;
+}
+
+message UseCouponRequest {
+  int64 user_coupon_id = 1;    // 用户券 ID
+  int64 user_id = 2;           // 归属校验（JWT 解出的用户）
+  int64 order_amount_cent = 3; // 订单金额（分），用于门槛校验
+}
+
+message UseCouponReply {
+  UserCoupon user_coupon = 1; // 核销后的用户券（status=已使用）
+  Coupon coupon = 2;          // 券模板（含 amount_cent 抵扣金额）
 }

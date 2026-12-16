@@ -45,6 +45,9 @@ type ActivityRepo interface {
 	ListCoupons(ctx context.Context, offset, limit int) ([]*Coupon, int64, error)
 	DecrCouponStock(ctx context.Context, id int64) (bool, error) // CAS 扣库存，false 表示售罄
 	SaveUserCoupon(ctx context.Context, uc *UserCoupon) error
+	FindUserCoupon(ctx context.Context, id int64) (*UserCoupon, error)
+	// MarkUserCouponUsed CAS 核销：WHERE id+user_id+status=未使用，false 表示已被使用/不属于该用户
+	MarkUserCouponUsed(ctx context.Context, id, userID int64) (bool, error)
 	ListUserCoupons(ctx context.Context, userID int64, offset, limit int) ([]*UserCoupon, int64, error)
 }
 
@@ -135,4 +138,42 @@ func (uc *ActivityUseCase) ListUserCoupons(ctx context.Context, userID int64, pa
 		pageSize = 20
 	}
 	return uc.repo.ListUserCoupons(ctx, userID, (pageNum-1)*pageSize, pageSize)
+}
+
+// UseCoupon 核销优惠券（订单结算抵扣）：
+// 校验归属、状态、有效期、使用门槛，CAS 置为已使用防并发重复核销，
+// 成功返回券模板（含抵扣金额）。订单侧拿 amount 与自己的计费做实际抵扣。
+func (uc *ActivityUseCase) UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*UserCoupon, *Coupon, error) {
+	ucn, err := uc.repo.FindUserCoupon(ctx, userCouponID)
+	if err != nil {
+		return nil, nil, errors.NotFound("user coupon %d", userCouponID)
+	}
+	if ucn.UserID != userID {
+		return nil, nil, errors.TokenInvalid("user coupon %d not owned by user %d", userCouponID, userID)
+	}
+	if ucn.Status != UserCouponStatusUnused {
+		return nil, nil, errors.CouponExpired("user coupon %d already used", userCouponID)
+	}
+	if time.Now().After(ucn.ExpireAt) {
+		return nil, nil, errors.CouponExpired("user coupon %d expired at %s", userCouponID, ucn.ExpireAt.Format(time.RFC3339))
+	}
+	c, err := uc.repo.FindCoupon(ctx, ucn.CouponID)
+	if err != nil {
+		return nil, nil, errors.NotFound("coupon %d", ucn.CouponID)
+	}
+	if c.ThresholdCent > 0 && orderAmountCent < c.ThresholdCent {
+		return nil, nil, errors.BadRequest("coupon %d requires order amount >= %d, got %d",
+			ucn.CouponID, c.ThresholdCent, orderAmountCent)
+	}
+	ok, err := uc.repo.MarkUserCouponUsed(ctx, userCouponID, userID)
+	if err != nil {
+		return nil, nil, errors.Internal("mark user coupon used: %v", err)
+	}
+	if !ok {
+		return nil, nil, errors.CouponExpired("user coupon %d already used", userCouponID)
+	}
+	ucn.Status = UserCouponStatusUsed
+	uc.log.WithContext(ctx).Infof("user coupon %d (coupon %d) used by user %d, order amount=%d",
+		userCouponID, ucn.CouponID, userID, orderAmountCent)
+	return ucn, c, nil
 }

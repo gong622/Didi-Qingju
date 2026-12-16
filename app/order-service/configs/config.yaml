@@ -29,3 +29,4 @@ auth:
 clients:
   bike_addr: "127.0.0.1:9101"
   payment_addr: "127.0.0.1:9103"
+  activity_addr: "127.0.0.1:9106"

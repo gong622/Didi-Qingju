@@ -1,4 +1,4 @@
-// gRPC 跨服务客户端实现：将 biz 层的 BikeClient / PaymentClient 接口对接到真实 gRPC 服务。
+// gRPC 跨服务客户端实现：将 biz 层的 BikeClient / PaymentClient / ActivityClient 接口对接到真实 gRPC 服务。
 // 地址来自配置 clients.*；为空表示未启用该依赖（返回 nil，业务层自动跳过跨服务调用）。
 package data
 
@@ -7,6 +7,7 @@ import (
 
 	kratosgrpc "github.com/go-kratos/kratos/v2/transport/grpc"
 
+	activityv1 "qingju-bike/api/activity/v1"
 	bikev1 "qingju-bike/api/bike/v1"
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/order-service/internal/biz"
@@ -97,4 +98,37 @@ func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID i
 		return 0, "", err
 	}
 	return reply.PaymentId, reply.PayParams, nil
+}
+
+// NewActivityClient 连接 activity-service gRPC；addr 为空返回 (nil, cleanup, nil)。
+func NewActivityClient(ctx context.Context, addr string) (biz.ActivityClient, func(), error) {
+	if addr == "" {
+		return nil, func() {}, nil
+	}
+	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return &grpcActivityClient{client: activityv1.NewActivityServiceClient(conn)}, func() { _ = conn.Close() }, nil
+}
+
+type grpcActivityClient struct {
+	client activityv1.ActivityServiceClient
+}
+
+func (c *grpcActivityClient) UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*biz.CouponInfo, error) {
+	reply, err := c.client.UseCoupon(ctx, &activityv1.UseCouponRequest{
+		UserCouponId:    userCouponID,
+		UserId:          userID,
+		OrderAmountCent: orderAmountCent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &biz.CouponInfo{
+		CouponID:      reply.Coupon.CouponId,
+		Title:         reply.Coupon.Title,
+		AmountCent:    reply.Coupon.AmountCent,
+		ThresholdCent: reply.Coupon.ThresholdCent,
+	}, nil
 }

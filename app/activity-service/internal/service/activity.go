@@ -110,3 +110,15 @@ func (s *ActivityService) ListUserCoupons(ctx context.Context, req *v1.ListUserC
 		Page:    &common.PageResponse{Total: total, PageNum: pageNum, PageSize: pageSize},
 	}, nil
 }
+
+// UseCoupon 核销优惠券（order-service 结算经 gRPC 调用）
+func (s *ActivityService) UseCoupon(ctx context.Context, req *v1.UseCouponRequest) (*v1.UseCouponReply, error) {
+	ucn, coupon, err := s.uc.UseCoupon(ctx, req.UserCouponId, req.UserId, req.OrderAmountCent)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UseCouponReply{
+		UserCoupon: toUserCouponPB(ucn),
+		Coupon:     toCouponPB(coupon),
+	}, nil
+}
