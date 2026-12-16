@@ -87,17 +87,17 @@ func (s *BikeService) ListOperationFences(ctx context.Context, req *v1.ListOpera
 	out := make([]*v1.OperationFence, 0, len(fences))
 	for _, f := range fences {
 		out = append(out, &v1.OperationFence{
-			Id:             f.ID,
-			Name:           f.Name,
-			FenceType:      f.FenceType,
+			Id:              f.ID,
+			Name:            f.Name,
+			FenceType:       f.FenceType,
 			CenterLatitude:  f.CenterLat,
 			CenterLongitude: f.CenterLng,
-			RadiusM:        f.RadiusM,
-			MinLatitude:    f.MinLat,
-			MinLongitude:   f.MinLng,
-			MaxLatitude:    f.MaxLat,
-			MaxLongitude:   f.MaxLng,
-			Status:         f.Status,
+			RadiusM:         f.RadiusM,
+			MinLatitude:     f.MinLat,
+			MinLongitude:    f.MinLng,
+			MaxLatitude:     f.MaxLat,
+			MaxLongitude:    f.MaxLng,
+			Status:          f.Status,
 		})
 	}
 	return &v1.ListOperationFencesReply{Fences: out}, nil
@@ -130,9 +130,9 @@ func (s *BikeService) ValidateLocation(ctx context.Context, req *v1.ValidateLoca
 		return nil, err
 	}
 	return &v1.ValidateLocationReply{
-		InArea:         check.InArea,
-		Parkable:       check.Parkable,
+		InArea:           check.InArea,
+		Parkable:         check.Parkable,
 		NearestPointName: check.NearestName,
-		NearestDistM:   check.NearestDistM,
+		NearestDistM:     check.NearestDistM,
 	}, nil
 }

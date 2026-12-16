@@ -12,3 +12,6 @@ data:
 
 auth:
   secret: ""
+
+clients:
+  order_addr: "order-service:9102"

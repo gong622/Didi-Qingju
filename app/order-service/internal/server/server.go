@@ -52,7 +52,7 @@ func NewGRPCServer(c *conf.Server, authC *conf.Auth, svc *service.OrderService, 
 	return srv
 }
 
-// chain 通用中间件 + JWT 鉴权（订单服务所有接口均需登录）
+// chain 通用中间件 + JWT 鉴权（HTTP 面向用户需登录；gRPC 服务间回调免鉴权）
 func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	mws := pkgmiddleware.DefaultChain(logger)
 	authOpts := pkgauth.Options{
@@ -63,6 +63,7 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	if authC.ExpireSeconds > 0 {
 		authOpts.Expire = time.Duration(authC.ExpireSeconds) * time.Second
 	}
-	mws = append(mws, pkgauth.ServerMiddleware(authOpts, nil))
+	mws = append(mws, pkgauth.ServerMiddleware(authOpts,
+		pkgauth.CombineSkip(pkgauth.InternalGRPCSkip())))
 	return middleware.Chain(mws...)
 }

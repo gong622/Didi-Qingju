@@ -239,3 +239,65 @@ func TestFinishNonRidingOrder(t *testing.T) {
 		t.Fatal("expected finish finished order to fail")
 	}
 }
+
+func TestConfirmPaidAndIdempotent(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	uc := biz.NewOrderUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+
+	o, err := uc.Create(ctx, 1, "BJ001", 0, 0)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0)
+	if err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	// 无 payment 客户端时：还车后待支付、无支付单
+	if finished.PayStatus != biz.OrderPayStatusUnpaid || finished.PaymentID != 0 {
+		t.Fatalf("pay status = %d payment_id = %d, want unpaid/0", finished.PayStatus, finished.PaymentID)
+	}
+
+	// 支付成功回调 → 已支付 + 支付单 ID 落库
+	paid, err := uc.ConfirmPaid(ctx, o.ID, 999)
+	if err != nil {
+		t.Fatalf("confirm paid: %v", err)
+	}
+	if paid.PayStatus != biz.OrderPayStatusPaid || paid.PaymentID != 999 {
+		t.Fatalf("pay status = %d payment_id = %d, want paid/999", paid.PayStatus, paid.PaymentID)
+	}
+
+	// 幂等：重复回调（即使 payment_id 不同）不覆盖既有支付状态
+	again, err := uc.ConfirmPaid(ctx, o.ID, 1000)
+	if err != nil {
+		t.Fatalf("idempotent confirm: %v", err)
+	}
+	if again.PaymentID != 999 {
+		t.Fatalf("payment_id = %d, want 999 (idempotent)", again.PaymentID)
+	}
+
+	// 未知订单 → 报错
+	if _, err := uc.ConfirmPaid(ctx, 12345, 1); err == nil {
+		t.Fatal("expected confirm on unknown order to fail")
+	}
+}
+
+func TestFinishRecordsPaymentID(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0)
+	if err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if finished.PaymentID == 0 {
+		t.Fatal("expected payment_id recorded on order after finish")
+	}
+	if finished.PayStatus != biz.OrderPayStatusUnpaid {
+		t.Fatalf("pay status = %d, want unpaid(0) before user pays", finished.PayStatus)
+	}
+}

@@ -13,9 +13,9 @@ import (
 
 // 围栏：circle(centerLat, centerLng, radiusM) / rect(minLat, minLng, maxLat, maxLng)
 type fenceSeed struct {
-	Name      string
-	FenceType string
-	CenterLat, CenterLng, RadiusM float64
+	Name                           string
+	FenceType                      string
+	CenterLat, CenterLng, RadiusM  float64
 	MinLat, MinLng, MaxLat, MaxLng float64
 }
 
@@ -26,8 +26,8 @@ var fenceSeeds = []fenceSeed{
 }
 
 type parkPointSeed struct {
-	Name      string
-	Lat, Lng  float64
+	Name     string
+	Lat, Lng float64
 }
 
 // 还车点判定半径统一 50 米
@@ -44,9 +44,9 @@ var parkPointSeeds = []parkPointSeed{
 
 // 车辆：编号 QJ0001~QJ0010，散布在还车点附近（偏移约 0~100 米）
 var bikeSeeds = []struct {
-	No    string
-	Lat   float64
-	Lng   float64
+	No  string
+	Lat float64
+	Lng float64
 }{
 	{"QJ0001", 34.786400, 113.687400},
 	{"QJ0002", 34.786200, 113.687200},

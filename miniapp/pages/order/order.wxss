@@ -81,3 +81,19 @@
 .page-order .status-2 {
   color: #e64340;
 }
+
+/* 支付状态 */
+.page-order .pay-1 {
+  color: #0abf53;
+}
+
+.page-order .pay-0 {
+  color: #e6a23c;
+}
+
+.page-order .pay-btn {
+  margin: 0;
+  font-size: 24rpx;
+  line-height: 1.6;
+  padding: 0 24rpx;
+}

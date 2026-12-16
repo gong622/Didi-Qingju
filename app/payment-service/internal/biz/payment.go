@@ -40,18 +40,29 @@ type PaymentRepo interface {
 	Update(ctx context.Context, p *Payment) error
 }
 
+// OrderClient order-service gRPC 客户端接口（支付成功后回写订单；nil 表示未配置、跳过回调）
+type OrderClient interface {
+	ConfirmOrderPaid(ctx context.Context, orderID, paymentID int64) error
+}
+
 // PaymentUseCase 支付用例
 type PaymentUseCase struct {
-	repo PaymentRepo
-	log  *log.Helper
+	repo  PaymentRepo
+	order OrderClient // 可为 nil（弱依赖）
+	log   *log.Helper
 }
 
 // NewPaymentUseCase 构造用例
-func NewPaymentUseCase(repo PaymentRepo, logger log.Logger) *PaymentUseCase {
-	return &PaymentUseCase{repo: repo, log: log.NewHelper(log.With(logger, "module", "biz/payment"))}
+func NewPaymentUseCase(repo PaymentRepo, order OrderClient, logger log.Logger) *PaymentUseCase {
+	return &PaymentUseCase{
+		repo:  repo,
+		order: order,
+		log:   log.NewHelper(log.With(logger, "module", "biz/payment")),
+	}
 }
 
-// Create 创建支付单，返回支付参数（渠道拉起参数）
+// Create 创建支付单，返回支付参数（渠道拉起参数）。
+// 两段式模拟支付：所有渠道建单均为「待支付」，mock 渠道经 MockConfirm 触发渠道回调置为成功。
 func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (*Payment, string, error) {
 	if orderID <= 0 || userID <= 0 {
 		return nil, "", errors.BadRequest("order_id and user_id are required")
@@ -73,17 +84,43 @@ func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, cha
 	if err := uc.repo.Save(ctx, p); err != nil {
 		return nil, "", errors.Internal("save payment: %v", err)
 	}
-	// 骨架阶段：mock 渠道直接标记成功；真实渠道接入后由回调驱动
-	if channel == "mock" {
-		p.Status = PayStatusSuccess
-		p.TransactionID = fmt.Sprintf("MOCK%d", p.ID)
-		p.PaidAt = time.Now()
-		if err := uc.repo.Update(ctx, p); err != nil {
-			return nil, "", errors.Internal("confirm mock payment: %v", err)
+	uc.log.WithContext(ctx).Infof("payment created(pending), id=%d order=%d amount=%d channel=%s", p.ID, orderID, amountCent, channel)
+	return p, fmt.Sprintf("mock://pay/%d", p.ID), nil
+}
+
+// MockConfirm 模拟支付渠道回调：mock 渠道支付单由待支付置为成功，成功后经 gRPC 回调
+// order-service 回写订单支付状态（回调失败仅记日志，可经查询接口对账补偿）。幂等：已成功直接返回。
+func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, error) {
+	p, err := uc.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, errors.PaymentFailed("payment %d not found", id)
+	}
+	if p.Channel != "mock" {
+		return nil, errors.PaymentFailed("payment %d channel %s does not support mock confirm", id, p.Channel)
+	}
+	switch p.Status {
+	case PayStatusSuccess:
+		uc.log.WithContext(ctx).Infof("payment %d already paid, mock confirm idempotent", p.ID)
+		return p, nil
+	case PayStatusRefunded, PayStatusFailed:
+		return nil, errors.PaymentFailed("payment %d in state %d, cannot confirm", p.ID, p.Status)
+	}
+	p.Status = PayStatusSuccess
+	p.TransactionID = fmt.Sprintf("MOCK%d", p.ID)
+	p.PaidAt = time.Now()
+	if err := uc.repo.Update(ctx, p); err != nil {
+		return nil, errors.Internal("confirm mock payment: %v", err)
+	}
+	// 回调订单服务回写支付状态（弱依赖：失败仅记日志，订单侧可经查询对账）
+	if uc.order != nil {
+		if err := uc.order.ConfirmOrderPaid(ctx, p.OrderID, p.ID); err != nil {
+			uc.log.WithContext(ctx).Errorf("grpc confirm order %d paid (payment %d): %v", p.OrderID, p.ID, err)
+		} else {
+			uc.log.WithContext(ctx).Infof("order %d confirmed paid via payment %d", p.OrderID, p.ID)
 		}
 	}
-	uc.log.WithContext(ctx).Infof("payment created, id=%d order=%d amount=%d channel=%s", p.ID, orderID, amountCent, channel)
-	return p, fmt.Sprintf("mock://pay/%d", p.ID), nil
+	uc.log.WithContext(ctx).Infof("payment %d paid via mock confirm, amount=%d", p.ID, p.AmountCent)
+	return p, nil
 }
 
 // Query 查询支付单

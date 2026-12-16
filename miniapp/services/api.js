@@ -64,4 +64,15 @@ const location = {
   }
 }
 
-module.exports = { auth, bike, order, location }
+// --- 支付（payment-service 8103）---
+const payment = {
+  query(paymentId) {
+    return api.get('/payments/' + paymentId)
+  },
+  // 模拟渠道支付确认（对应真实微信支付的拉起+回调；演示环境用）
+  mockConfirm(paymentId) {
+    return api.post('/payments/' + paymentId + '/mock/confirm', {})
+  }
+}
+
+module.exports = { auth, bike, order, location, payment }

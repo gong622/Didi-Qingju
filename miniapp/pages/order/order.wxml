@@ -26,6 +26,17 @@
         <text>{{item.startTimeText}}</text>
         <text wx:if="{{item.status === 1}}">骑行 {{item.duration}} 分钟 · ¥{{item.fee}}</text>
       </view>
+      <view class="row sub" wx:if="{{item.status === 1}}">
+        <text class="pay-{{item.payStatus}}">{{item.payText}}</text>
+        <button
+          wx:if="{{item.payStatus === 0}}"
+          class="pay-btn"
+          type="warn"
+          size="mini"
+          data-order-id="{{item.orderId}}"
+          data-payment-id="{{item.paymentId}}"
+          bindtap="onPayTap">立即支付</button>
+      </view>
     </view>
   </block>
 </view>

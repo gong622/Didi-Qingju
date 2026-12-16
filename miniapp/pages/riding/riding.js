@@ -99,14 +99,35 @@ Page({
         wx.hideLoading()
         wx.showModal({
           title: '还车成功',
-          content: '本次骑行 ' + order.duration_minutes + ' 分钟，费用 ¥' + feeText(order.fee_cent) + '（演示环境自动扣款）',
-          showCancel: false,
-          success: () => wx.switchTab({ url: '/pages/order/order' })
+          content: '本次骑行 ' + order.duration_minutes + ' 分钟，费用 ¥' + feeText(order.fee_cent) + '，是否立即支付？',
+          cancelText: '稍后支付',
+          confirmText: '去支付',
+          success: (res) => {
+            if (res.confirm && order.payment_id) {
+              this.payOrder(order.payment_id)
+            } else {
+              wx.switchTab({ url: '/pages/order/order' })
+            }
+          }
         })
       }).catch(() => {
         wx.hideLoading()
         this.setData({ finishing: false })
       })
+    })
+  },
+
+  // 模拟渠道支付（对应真实微信支付：拉起收银台 → 渠道回调 → 订单回写已支付）
+  payOrder(paymentId) {
+    wx.showLoading({ title: '支付中', mask: true })
+    api.payment.mockConfirm(paymentId).then(() => {
+      wx.hideLoading()
+      wx.showToast({ title: '支付成功', icon: 'success' })
+      setTimeout(() => wx.switchTab({ url: '/pages/order/order' }), 800)
+    }).catch(() => {
+      wx.hideLoading()
+      // 支付失败不阻断，跳订单页可对待支付订单重试
+      wx.switchTab({ url: '/pages/order/order' })
     })
   }
 })

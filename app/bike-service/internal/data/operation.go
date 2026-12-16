@@ -9,9 +9,9 @@ import (
 
 // OperationFencePO 围栏表模型（表 operation_fences）
 type OperationFencePO struct {
-	ID        int64   `gorm:"primaryKey"`
-	Name      string  `gorm:"size:64"`
-	FenceType string  `gorm:"size:16"`
+	ID        int64  `gorm:"primaryKey"`
+	Name      string `gorm:"size:64"`
+	FenceType string `gorm:"size:16"`
 	CenterLat float64
 	CenterLng float64
 	RadiusM   float64
@@ -26,8 +26,8 @@ func (OperationFencePO) TableName() string { return "operation_fences" }
 
 // ParkPointPO 还车点表模型（表 park_points）
 type ParkPointPO struct {
-	ID        int64   `gorm:"primaryKey"`
-	Name      string  `gorm:"size:64"`
+	ID        int64  `gorm:"primaryKey"`
+	Name      string `gorm:"size:64"`
 	Latitude  float64
 	Longitude float64
 	RadiusM   float64
@@ -76,7 +76,7 @@ func toFence(po *OperationFencePO) *biz.OperationFence {
 		ID: po.ID, Name: po.Name, FenceType: po.FenceType,
 		CenterLat: po.CenterLat, CenterLng: po.CenterLng,
 		RadiusM: po.RadiusM,
-		MinLat: po.MinLat, MinLng: po.MinLng, MaxLat: po.MaxLat, MaxLng: po.MaxLng,
+		MinLat:  po.MinLat, MinLng: po.MinLng, MaxLat: po.MaxLat, MaxLng: po.MaxLng,
 		Status: po.Status,
 	}
 }

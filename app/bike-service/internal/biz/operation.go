@@ -49,10 +49,10 @@ type OperationRepo interface {
 
 // LocationCheck 位置校验结果
 type LocationCheck struct {
-	InArea        bool    // 是否在运营区内
-	Parkable      bool    // 是否可还车（在还车点半径内）
-	NearestName   string  // 最近还车点名称
-	NearestDistM  float64 // 距最近还车点的距离（米）
+	InArea       bool    // 是否在运营区内
+	Parkable     bool    // 是否可还车（在还车点半径内）
+	NearestName  string  // 最近还车点名称
+	NearestDistM float64 // 距最近还车点的距离（米）
 }
 
 // OperationUseCase 运营区用例

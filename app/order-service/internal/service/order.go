@@ -34,6 +34,8 @@ func toOrderPB(o *biz.Order) *v1.Order {
 		EndTime:         o.EndTime.Unix(),
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
+		PayStatus:       o.PayStatus,
+		PaymentId:       o.PaymentID,
 	}
 }
 
@@ -58,6 +60,15 @@ func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*
 // FinishOrder 结束骑行
 func (s *OrderService) FinishOrder(ctx context.Context, req *v1.FinishOrderRequest) (*v1.Order, error) {
 	o, err := s.uc.Finish(ctx, req.OrderId, pkgauth.UserID(ctx), req.Latitude, req.Longitude)
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
+// ConfirmOrderPaid 支付成功回调（payment-service 经 gRPC 调用，免 JWT）
+func (s *OrderService) ConfirmOrderPaid(ctx context.Context, req *v1.ConfirmOrderPaidRequest) (*v1.Order, error) {
+	o, err := s.uc.ConfirmPaid(ctx, req.OrderId, req.PaymentId)
 	if err != nil {
 		return nil, err
 	}

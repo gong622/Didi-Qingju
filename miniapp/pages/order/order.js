@@ -46,8 +46,31 @@ Page({
       statusText: STATUS_TEXT[o.status] || '未知',
       duration: o.duration_minutes,
       fee: (o.fee_cent / 100).toFixed(2),
-      startTimeText: this.formatTime(o.start_time)
+      startTimeText: this.formatTime(o.start_time),
+      payStatus: o.pay_status || 0,
+      payText: (o.pay_status === 1) ? '已支付' : '待支付',
+      paymentId: o.payment_id || 0
     }
+  },
+
+  // 待支付订单：模拟渠道支付确认（对应真实微信支付拉起+回调）
+  onPayTap(e) {
+    const { orderId, paymentId } = e.currentTarget.dataset
+    if (!paymentId) {
+      wx.showToast({ title: '支付单不存在，暂无法支付', icon: 'none' })
+      return
+    }
+    wx.showLoading({ title: '支付中', mask: true })
+    api.payment.mockConfirm(paymentId).then(() => {
+      wx.hideLoading()
+      wx.showToast({ title: '支付成功', icon: 'success' })
+      this.loadOrders()
+      if (wx.getStorageSync('ridingOrderId') == orderId) {
+        this.onShow()
+      }
+    }).catch(() => {
+      wx.hideLoading()
+    })
   },
 
   formatTime(unix) {

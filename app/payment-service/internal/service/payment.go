@@ -63,3 +63,12 @@ func (s *PaymentService) Refund(ctx context.Context, req *v1.RefundRequest) (*v1
 	}
 	return toPaymentPB(p), nil
 }
+
+// MockConfirmPayment 模拟渠道回调：mock 支付单置为已支付并回调订单服务
+func (s *PaymentService) MockConfirmPayment(ctx context.Context, req *v1.MockConfirmPaymentRequest) (*v1.Payment, error) {
+	p, err := s.uc.MockConfirm(ctx, req.PaymentId)
+	if err != nil {
+		return nil, err
+	}
+	return toPaymentPB(p), nil
+}

@@ -38,6 +38,10 @@ service OrderService {
       get: "/api/v1/users/{user_id}/orders"
     };
   }
+
+  // ConfirmOrderPaid 支付成功回调（仅 gRPC，供 payment-service 支付成功后回写订单支付状态）
+  rpc ConfirmOrderPaid (ConfirmOrderPaidRequest) returns (Order) {
+  }
 }
 
 // Order 订单实体
@@ -52,6 +56,8 @@ message Order {
   int64 end_time = 8;
   int64 duration_minutes = 9; // 骑行时长（分钟）
   int64 fee_cent = 10;        // 计费金额（分）
+  int32 pay_status = 11;      // 支付状态：0=待支付 1=已支付
+  int64 payment_id = 12;      // 关联支付单 ID（未创建时为 0）
 }
 
 message CreateOrderRequest {
@@ -79,4 +85,9 @@ message ListUserOrdersRequest {
 message ListUserOrdersReply {
   repeated Order orders = 1;
   common.v1.PageResponse page = 2;
+}
+
+message ConfirmOrderPaidRequest {
+  int64 order_id = 1;    // 订单 ID
+  int64 payment_id = 2;  // 支付单 ID
 }

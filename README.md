@@ -83,7 +83,7 @@ curl -X POST http://127.0.0.1:8100/api/v1/auth/register \
   -d '{"phone":"13800001111","password":"secret123"}'
 curl -X POST http://127.0.0.1:8100/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"phone":"13800001111","password":"secret123"}'
+  -d '{"phone":"13800001111","password":"secret123"}' 
 # 返回的 token 用于其他服务的 Authorization: Bearer <token>
 ```
 

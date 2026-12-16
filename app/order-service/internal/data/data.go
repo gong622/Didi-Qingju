@@ -28,6 +28,8 @@ type OrderPO struct {
 	EndTime         *time.Time // 骑行结束时间；未完成为 NULL（避免零值 time.Time 写库报错）
 	DurationMinutes int64
 	FeeCent         int64
+	PayStatus       int32 // 0=待支付 1=已支付
+	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -91,6 +93,8 @@ func toOrderPO(o *biz.Order) *OrderPO {
 		StartTime:       o.StartTime,
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
+		PayStatus:       o.PayStatus,
+		PaymentID:       o.PaymentID,
 	}
 	if !o.EndTime.IsZero() {
 		po.EndTime = &o.EndTime
@@ -111,6 +115,8 @@ func toOrder(po *OrderPO) *biz.Order {
 		StartTime:       po.StartTime,
 		DurationMinutes: po.DurationMinutes,
 		FeeCent:         po.FeeCent,
+		PayStatus:       po.PayStatus,
+		PaymentID:       po.PaymentID,
 	}
 	if po.EndTime != nil {
 		o.EndTime = *po.EndTime
@@ -140,6 +146,8 @@ func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
 			"end_time":         o.EndTime,
 			"duration_minutes": o.DurationMinutes,
 			"fee_cent":         o.FeeCent,
+			"pay_status":       o.PayStatus,
+			"payment_id":       o.PaymentID,
 		}).Error
 }
 

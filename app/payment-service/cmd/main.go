@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -67,7 +68,19 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), logger)
+	// 服务间 gRPC 依赖：支付成功回调 order-service（地址为空时降级为仅记日志）
+	ctx := context.Background()
+	var orderAddr string
+	if bc.Clients != nil {
+		orderAddr = bc.Clients.OrderAddr
+	}
+	orderClient, orderCleanup, err := data.NewOrderClient(ctx, orderAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer orderCleanup()
+
+	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, logger)
 	svc := service.NewPaymentService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

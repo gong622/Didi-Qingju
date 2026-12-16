@@ -18,6 +18,12 @@ const (
 	OrderStatusCancelled int32 = 2 // 已取消
 )
 
+// 订单支付状态
+const (
+	OrderPayStatusUnpaid int32 = 0 // 待支付
+	OrderPayStatusPaid   int32 = 1 // 已支付
+)
+
 // Order 订单领域实体
 type Order struct {
 	ID              int64
@@ -32,6 +38,8 @@ type Order struct {
 	EndTime         time.Time
 	DurationMinutes int64
 	FeeCent         int64
+	PayStatus       int32 // 0=待支付 1=已支付
+	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
 }
 
 // OrderRepo 数据访问接口
@@ -194,24 +202,48 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 		o.DurationMinutes = 1
 	}
 	o.FeeCent = CalculateFee(o.DurationMinutes)
-	if err := uc.repo.Update(ctx, o); err != nil {
-		return nil, errors.Internal("finish order: %v", err)
-	}
-	// 跨服务收尾：通知 bike-service 车辆恢复可骑行（坐标回写还车点位置）+ 向 payment-service 创建支付单（均为弱依赖，失败仅记日志）
-	if uc.bike != nil {
-		if err := uc.bike.SetBikeStatusAt(ctx, o.BikeNo, 0, lat, lng); err != nil {
-			uc.log.WithContext(ctx).Warnf("grpc set bike %s idle: %v", o.BikeNo, err)
-		}
-	}
+	o.PayStatus = OrderPayStatusUnpaid
+	// 先向 payment-service 创建支付单（两段式模拟支付：mock 渠道建单为待支付，
+	// 用户再经 /payments/{id}/mock/confirm 触发渠道回调），成功则把支付单 ID 落到订单上
 	if uc.payment != nil && o.FeeCent > 0 {
 		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", o.FeeCent)
 		if err != nil {
 			uc.log.WithContext(ctx).Errorf("grpc create payment for order %d: %v", o.ID, err)
 		} else {
-			uc.log.WithContext(ctx).Infof("payment %d created for order %d (fee=%d)", payID, o.ID, o.FeeCent)
+			o.PaymentID = payID
+			uc.log.WithContext(ctx).Infof("payment %d created(pending) for order %d (fee=%d)", payID, o.ID, o.FeeCent)
 		}
 	}
-	uc.log.WithContext(ctx).Infof("order finished, id=%d fee=%d", o.ID, o.FeeCent)
+	if err := uc.repo.Update(ctx, o); err != nil {
+		return nil, errors.Internal("finish order: %v", err)
+	}
+	// 跨服务收尾：通知 bike-service 车辆恢复可骑行（坐标回写还车点位置），弱依赖失败仅记日志
+	if uc.bike != nil {
+		if err := uc.bike.SetBikeStatusAt(ctx, o.BikeNo, 0, lat, lng); err != nil {
+			uc.log.WithContext(ctx).Warnf("grpc set bike %s idle: %v", o.BikeNo, err)
+		}
+	}
+	uc.log.WithContext(ctx).Infof("order finished, id=%d fee=%d payment_id=%d", o.ID, o.FeeCent, o.PaymentID)
+	return o, nil
+}
+
+// ConfirmPaid 支付成功回调（payment-service 经 gRPC 调用）：回写订单支付状态。
+// 幂等：订单已支付时直接返回当前订单；未找到订单返回错误，由支付侧记录日志补偿。
+func (uc *OrderUseCase) ConfirmPaid(ctx context.Context, orderID, paymentID int64) (*Order, error) {
+	o, err := uc.repo.FindByID(ctx, orderID)
+	if err != nil {
+		return nil, errors.OrderNotFound("order %d", orderID)
+	}
+	if o.PayStatus == OrderPayStatusPaid {
+		uc.log.WithContext(ctx).Infof("order %d already paid (payment_id=%d), confirm idempotent", o.ID, o.PaymentID)
+		return o, nil
+	}
+	o.PayStatus = OrderPayStatusPaid
+	o.PaymentID = paymentID
+	if err := uc.repo.Update(ctx, o); err != nil {
+		return nil, errors.Internal("confirm order paid: %v", err)
+	}
+	uc.log.WithContext(ctx).Infof("order %d marked paid, payment_id=%d", orderID, paymentID)
 	return o, nil
 }
 
