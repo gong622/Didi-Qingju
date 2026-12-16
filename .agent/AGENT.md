@@ -12,7 +12,8 @@
    - 新功能 / 技术方案 → [skills/design-review/SKILL.md](skills/design-review/SKILL.md)
    - 需求评审 / 需求澄清 → [skills/requirement-review/SKILL.md](skills/requirement-review/SKILL.md)
    - 规范或规则变更 → [skills/sync-standards/SKILL.md](skills/sync-standards/SKILL.md)
-3. 无法归入以上类别的任务，至少完成第 1 步并在回复中说明所用技能或未适用的原因。
+3. 同时按需调用会话中可用的用户级技能（Skill 工具，如 dev-expert / dev-god 等）：与本地技能叠加执行，用户技能负责通用工程方法，本地技能负责项目流程，二者不互斥。
+4. 无法归入以上类别的任务，至少完成第 1 步并在回复中说明所用技能或未适用的原因。
 
 未完成前置读取即开始改代码视为违反本规则；只读咨询类问答可豁免。
 
