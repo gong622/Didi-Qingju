@@ -9,9 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// --- 演示坐标常量（gcj02，中心：农业路 × 政七街交叉口）---
+// --- 演示坐标常量（gcj02，中心：郑州高林居茶艺餐厅 / 农业路×政七街一带）---
+
+// 运营区围栏策略：以每个还车点为中心生成圆形围栏（半径见下），不再单独维护大围栏
+const parkPointFenceRadiusM = 500
 
 // 围栏：circle(centerLat, centerLng, radiusM) / rect(minLat, minLng, maxLat, maxLng)
+// 历史大围栏已停用（deploy/sql/bike/0002），种子阶段围栏统一按还车点生成
 type fenceSeed struct {
 	Name                           string
 	FenceType                      string
@@ -19,11 +23,7 @@ type fenceSeed struct {
 	MinLat, MinLng, MaxLat, MaxLng float64
 }
 
-var fenceSeeds = []fenceSeed{
-	{"金水区核心运营区（省汇中心）", "circle", 34.786302, 113.687333, 1500, 0, 0, 0, 0},
-	{"花园路西侧运营区", "circle", 34.787000, 113.673000, 800, 0, 0, 0, 0},
-	{"农业路东侧运营区", "rect", 0, 0, 0, 34.780000, 113.692000, 34.793000, 113.705000},
-}
+// fenceSeeds 由 parkPointSeeds 派生：id = 100 + 还车点序号，见 seedFences
 
 type parkPointSeed struct {
 	Name     string
@@ -40,6 +40,11 @@ var parkPointSeeds = []parkPointSeed{
 	{"农业路经三路口", 34.786900, 113.697000},
 	{"政七街丰产路口", 34.791000, 113.687300},
 	{"东风渠滨河公园", 34.795000, 113.692000},
+	{"郑州动物园东门", 34.788100, 113.677500},
+	{"关虎屯地铁站", 34.786100, 113.680600},
+	{"正弘城（花园路东风路口）", 34.792800, 113.681000},
+	{"东风渠滨河公园东", 34.793900, 113.690800},
+	{"高林居茶艺餐厅（政七街店）", 34.786949, 113.687119},
 }
 
 // 车辆：编号 QJ0001~QJ0010，散布在还车点附近（偏移约 0~100 米）
@@ -106,13 +111,17 @@ func seedFences(ctx context.Context, db *gorm.DB) error {
 	if count > 0 {
 		return nil
 	}
-	pos := make([]OperationFencePO, 0, len(fenceSeeds))
-	for i, s := range fenceSeeds {
+	// 围栏 = 每个还车点为中心的圆形围栏（id = 100 + 还车点序号，与 0002 迁移口径一致）
+	pos := make([]OperationFencePO, 0, len(parkPointSeeds))
+	for i, s := range parkPointSeeds {
 		pos = append(pos, OperationFencePO{
-			ID: int64(i + 1), Name: s.Name, FenceType: s.FenceType,
-			CenterLat: s.CenterLat, CenterLng: s.CenterLng, RadiusM: s.RadiusM,
-			MinLat: s.MinLat, MinLng: s.MinLng, MaxLat: s.MaxLat, MaxLng: s.MaxLng,
-			Status: 0,
+			ID:        int64(101 + i),
+			Name:      s.Name + "运营区",
+			FenceType: "circle",
+			CenterLat: s.Lat,
+			CenterLng: s.Lng,
+			RadiusM:   parkPointFenceRadiusM,
+			Status:    0,
 		})
 	}
 	return db.WithContext(ctx).Create(&pos).Error

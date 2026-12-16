@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -52,7 +53,19 @@ func NewGRPCServer(c *conf.Server, authC *conf.Auth, svc *service.BikeService, l
 	return srv
 }
 
-// chain 通用中间件 + JWT 鉴权（车辆服务所有接口均需登录）
+// publicOperations 未登录可访问的公开接口：运营区围栏与还车点为静态运营配置，
+// 登录前也需要在首页地图展示运营范围。
+// kratos HTTP 的 operation 是路径模板，gRPC 是完整方法名，两套都登记。
+var publicOperations = map[string]bool{
+	"/api/v1/operation/fences":                     true,
+	"/api/v1/operation/park-points":                true,
+	"/api.bike.v1.BikeService/ListOperationFences": true,
+	"/api.bike.v1.BikeService/ListParkPoints":      true,
+	"/bike.v1.BikeService/ListOperationFences":     true,
+	"/bike.v1.BikeService/ListParkPoints":          true,
+}
+
+// chain 通用中间件 + JWT 鉴权（公开接口白名单 + 服务间 gRPC 免鉴权）
 func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	mws := pkgmiddleware.DefaultChain(logger)
 	authOpts := pkgauth.Options{
@@ -64,6 +77,8 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 		authOpts.Expire = time.Duration(authC.ExpireSeconds) * time.Second
 	}
 	mws = append(mws, pkgauth.ServerMiddleware(authOpts,
-		pkgauth.CombineSkip(pkgauth.InternalGRPCSkip())))
+		pkgauth.CombineSkip(pkgauth.InternalGRPCSkip(), func(ctx context.Context, operation string) bool {
+			return publicOperations[operation]
+		})))
 	return middleware.Chain(mws...)
 }
