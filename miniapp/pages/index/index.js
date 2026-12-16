@@ -96,8 +96,8 @@ Page({
     }).catch(() => [])
   },
 
-  // 展示指定停车点的运营区围栏（圆心=停车点，半径取围栏配置，未匹配到时按 500 米兜底），
-  // 并把视野拟合到整个圆，保证圈完整可见
+  // 展示指定停车点的运营区围栏（圆心=停车点，半径取围栏配置，未匹配到时按 500 米兜底）
+  // 注意：只画圈，不接管视野——放大定位由 zoomToPark 负责
   showParkFence(latitude, longitude) {
     return this.ensureFences().then((fences) => {
       const f = fences.find((x) => x.fence_type === 'circle' &&
@@ -114,17 +114,6 @@ Page({
           strokeWidth: 2
         }]
       })
-      if (this.mapCtx) {
-        const latStep = radius / 111320
-        const lngStep = radius / (111320 * Math.cos(latitude * Math.PI / 180))
-        this.mapCtx.includePoints({
-          points: [
-            { latitude: latitude + latStep, longitude: longitude + lngStep },
-            { latitude: latitude - latStep, longitude: longitude - lngStep }
-          ],
-          padding: [80, 80, 80, 80]
-        })
-      }
     })
   },
 
@@ -185,11 +174,6 @@ Page({
     wx.showToast({ title: '暂无新消息', icon: 'none' })
   },
 
-  // 消息入口（装饰位，后续接平台公告/活动）
-  onBellTap() {
-    wx.showToast({ title: '暂无新消息', icon: 'none' })
-  },
-
   // 搜停车点：弹出最近还车点列表面板
   onSearchPark() {
     const points = this.parkMarkers || []
@@ -242,8 +226,18 @@ Page({
       wx.showToast({ title: '该停车点坐标无效', icon: 'none' })
       return
     }
-    this.setData({ parkPanelVisible: false, latitude, longitude, scale: 15 })
-    // 围栏圈展示并按圆拟合视野（zoomToPark 的定位由 showParkFence 的 includePoints 完成）
+    this.setData({ parkPanelVisible: false, latitude, longitude, scale: 17 })
+    // includePoints 传单点不会改变缩放，改用停车点周边 ~200 米紧框拟合，强制放大到停车点
+    if (this.mapCtx) {
+      const delta = 0.001 // ≈110 米
+      this.mapCtx.includePoints({
+        points: [
+          { latitude: latitude - delta, longitude: longitude - delta },
+          { latitude: latitude + delta, longitude: longitude + delta }
+        ],
+        padding: [100, 100, 100, 100]
+      })
+    }
     this.showParkFence(latitude, longitude)
     wx.showToast({ title: '已定位到「' + name + '」', icon: 'none' })
   },
