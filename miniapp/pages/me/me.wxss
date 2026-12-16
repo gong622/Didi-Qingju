@@ -76,3 +76,84 @@
   font-size: 26rpx;
   box-sizing: border-box;
 }
+
+.page-me .debug-actions {
+  display: flex;
+  gap: 16rpx;
+}
+
+.page-me .reg-toggle {
+  color: #00e6cc;
+}
+
+.page-me .reg-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding-top: 16rpx;
+  border-top: 2rpx dashed #e0e0e0;
+}
+
+.page-me .reg-btn {
+  background-color: #00e6cc;
+}
+
+.page-me .nickname {
+  font-size: 34rpx;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+}
+
+.page-me .edit-icon {
+  color: #999999;
+  font-size: 24rpx;
+  margin-left: 8rpx;
+}
+
+.page-me .nick-edit {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.page-me .nick-input {
+  flex: 1;
+  height: 56rpx;
+  padding: 0 16rpx;
+  border: 2rpx solid #00e6cc;
+  border-radius: 28rpx;
+  font-size: 26rpx;
+  box-sizing: border-box;
+}
+
+.page-me .nick-save {
+  color: #00e6cc;
+}
+
+.page-me .menu {
+  background: #ffffff;
+  border-radius: 24rpx;
+  margin-top: 32rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+}
+
+.page-me .menu-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 32rpx;
+  font-size: 30rpx;
+  border-bottom: 2rpx solid #f0f0f0;
+}
+
+.page-me .menu-item:last-child {
+  border-bottom: none;
+}
+
+.page-me .arrow {
+  color: #cccccc;
+  font-size: 32rpx;
+}

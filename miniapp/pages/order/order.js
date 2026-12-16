@@ -1,19 +1,22 @@
 const api = require('../../services/api')
 
 const STATUS_TEXT = ['骑行中', '已完成', '已取消']
+const PAGE_SIZE = 20
 
 Page({
   data: {
     logged: false,
     riding: null,
-    orders: []
+    orders: [],
+    hasMore: false,
+    loadingMore: false
   },
 
   onShow() {
     const logged = !!wx.getStorageSync('token')
     this.setData({ logged })
     if (!logged) {
-      this.setData({ orders: [], riding: null })
+      this.setData({ orders: [], riding: null, hasMore: false })
       return
     }
     const ridingId = wx.getStorageSync('ridingOrderId')
@@ -26,19 +29,49 @@ Page({
     } else {
       this.setData({ riding: null })
     }
-    this.loadOrders()
+    this.reloadOrders()
   },
 
-  loadOrders() {
+  // 下拉刷新
+  onPullDownRefresh() {
+    if (!this.data.logged) {
+      wx.stopPullDownRefresh()
+      return
+    }
+    this.reloadOrders(() => wx.stopPullDownRefresh())
+  },
+
+  // 触底加载下一页
+  onReachBottom() {
+    if (!this.data.logged || !this.data.hasMore || this.data.loadingMore) return
+    this.setData({ loadingMore: true })
+    this.loadPage(this.pageNum + 1, () => this.setData({ loadingMore: false }))
+  },
+
+  reloadOrders(done) {
     const userId = wx.getStorageSync('userId')
     if (!userId) return
-    api.order.list(userId, 1).then((res) => {
-      const orders = (res.orders || []).map((o) => this.decorate(o))
-      this.setData({ orders })
-    }).catch(() => {})
+    this.userId = userId
+    this.loadPage(1, done)
+  },
+
+  loadPage(pageNum, done) {
+    this.pageNum = pageNum
+    api.order.list(this.userId, pageNum).then((res) => {
+      const list = (res.orders || []).map((o) => this.decorate(o))
+      const merged = (pageNum === 1) ? list : this.data.orders.concat(list)
+      const total = (res.page && res.page.total) || 0
+      // page.total 缺失时按「满页说明可能还有」兜底
+      const hasMore = total > 0 ? merged.length < total : list.length === PAGE_SIZE
+      this.setData({ orders: merged, hasMore })
+      if (done) done()
+    }).catch(() => {
+      if (done) done()
+    })
   },
 
   decorate(o) {
+    const payCent = o.pay_amount_cent !== undefined ? o.pay_amount_cent : (o.fee_cent - (o.discount_cent || 0))
     return {
       orderId: o.order_id,
       bikeNo: o.bike_no,
@@ -46,10 +79,14 @@ Page({
       statusText: STATUS_TEXT[o.status] || '未知',
       duration: o.duration_minutes,
       fee: (o.fee_cent / 100).toFixed(2),
+      discount: (o.discount_cent || 0),
+      handling: (o.handling_fee_cent || 0),
+      pay: (payCent / 100).toFixed(2),
       startTimeText: this.formatTime(o.start_time),
       payStatus: o.pay_status || 0,
       payText: (o.pay_status === 1) ? '已支付' : '待支付',
-      paymentId: o.payment_id || 0
+      paymentId: o.payment_id || 0,
+      trackable: o.status !== 2
     }
   },
 
@@ -64,13 +101,19 @@ Page({
     api.payment.mockConfirm(paymentId).then(() => {
       wx.hideLoading()
       wx.showToast({ title: '支付成功', icon: 'success' })
-      this.loadOrders()
+      this.reloadOrders()
       if (wx.getStorageSync('ridingOrderId') == orderId) {
         this.onShow()
       }
     }).catch(() => {
       wx.hideLoading()
     })
+  },
+
+  // 查看订单骑行轨迹
+  goTrack(e) {
+    const orderId = e.currentTarget.dataset.orderId
+    wx.navigateTo({ url: '/pages/track/track?order_id=' + orderId })
   },
 
   formatTime(unix) {

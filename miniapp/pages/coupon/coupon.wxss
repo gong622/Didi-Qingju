@@ -1,0 +1,108 @@
+/* 优惠券页 */
+.page-coupon {
+  padding: 24rpx 32rpx 48rpx;
+}
+
+.page-coupon .empty {
+  text-align: center;
+  color: #999999;
+  padding: 80rpx 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  font-size: 28rpx;
+}
+
+.page-coupon .tabs {
+  display: flex;
+  background: #ffffff;
+  border-radius: 44rpx;
+  padding: 6rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-coupon .tab {
+  flex: 1;
+  text-align: center;
+  padding: 16rpx 0;
+  border-radius: 40rpx;
+  color: #999999;
+  font-size: 28rpx;
+}
+
+.page-coupon .tab.active {
+  background: #00e6cc;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+.page-coupon .usage-hint {
+  color: #999999;
+  font-size: 24rpx;
+  text-align: center;
+  margin-bottom: 24rpx;
+}
+
+.page-coupon .coupon {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+  display: flex;
+  align-items: center;
+}
+
+.page-coupon .coupon.used {
+  opacity: 0.55;
+}
+
+.page-coupon .amount {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 140rpx;
+  color: #00e6cc;
+}
+
+.page-coupon .num {
+  font-size: 44rpx;
+  font-weight: bold;
+}
+
+.page-coupon .threshold {
+  font-size: 20rpx;
+  color: #999999;
+  margin-top: 4rpx;
+}
+
+.page-coupon .detail {
+  flex: 1;
+  margin-left: 24rpx;
+}
+
+.page-coupon .c-title {
+  font-size: 30rpx;
+  font-weight: bold;
+}
+
+.page-coupon .c-sub {
+  font-size: 22rpx;
+  color: #999999;
+  margin-top: 8rpx;
+}
+
+.page-coupon .claim-btn {
+  background-color: #00e6cc;
+  border-radius: 32rpx;
+  margin: 0;
+}
+
+.page-coupon .status-text {
+  font-size: 26rpx;
+}
+
+.page-coupon .status-0 { color: #00e6cc; }
+.page-coupon .status-1 { color: #999999; }
+.page-coupon .status-2 { color: #bbbbbb; }

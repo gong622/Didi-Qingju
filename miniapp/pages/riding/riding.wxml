@@ -3,7 +3,30 @@
     <view class="bike-no">车辆 {{bikeNo}}</view>
     <view class="duration">{{durationText}}</view>
     <view class="fee">当前预估 ¥{{feeText}}</view>
+    <view class="fee pay-line" wx:if="{{payText}}">选券后预估 ¥{{payText}}</view>
     <view class="tips">骑行结束后请在地图绿色还车点（P 点）50 米内还车</view>
   </view>
+
+  <view class="coupon-box" wx:if="{{coupons.length > 0}}">
+    <view class="coupon-title">选择优惠券（还车结算时抵扣）</view>
+    <view
+      class="coupon-item {{selectedCouponId === item.userCouponId ? 'active' : ''}}"
+      wx:for="{{coupons}}"
+      wx:key="userCouponId"
+      data-user-coupon-id="{{item.userCouponId}}"
+      bindtap="onCouponTap">
+      <view class="c-amount">¥{{item.amountText}}</view>
+      <view class="c-info">
+        <view class="c-name">{{item.title}}</view>
+        <view class="c-cond">{{item.thresholdText}}</view>
+      </view>
+      <view class="c-check">{{selectedCouponId === item.userCouponId ? '✓ 已选' : '选用'}}</view>
+    </view>
+  </view>
   <button type="warn" class="finish-btn" bindtap="onFinishTap" disabled="{{finishing}}">我要还车</button>
+  <view class="links">
+    <view class="link" bindtap="goTrack">查看轨迹</view>
+    <view class="link-sep">|</view>
+    <view class="link" bindtap="goReport">车辆故障？上报</view>
+  </view>
 </view>

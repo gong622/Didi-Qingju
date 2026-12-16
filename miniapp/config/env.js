@@ -8,7 +8,11 @@ const env = {
   // 高德地图 Key（微信小程序类型，接入地图/逆地理时填入）
   amapKey: '',
   // 是否开启本地测试登录（跳过手机验证码等）
-  localTestLogin: true
+  localTestLogin: true,
+  // 演示默认定位：郑州高林居茶艺餐厅（政七街店，政七街 21-1 号）
+  // true=进入小程序定位一律用该地址（模拟器/演示场景）；真机联调改为 false 恢复真实定位
+  useDefaultLocation: true,
+  defaultLocation: { latitude: 34.786949, longitude: 113.687119, label: '郑州高林居茶艺餐厅' }
 }
 
 module.exports = env

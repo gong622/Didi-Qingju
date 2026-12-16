@@ -1,9 +1,10 @@
-/* 首页：全屏地图 + 底部操作面板 */
+/* 首页：全屏地图 + 底部快捷工具栏 */
 .page-index {
   width: 100%;
   height: 100vh;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
 .page-index .map {
@@ -11,28 +12,91 @@
   width: 100%;
 }
 
-.page-index .panel {
-  padding: 24rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
-  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
+/* 自定义导航栏：状态栏自适应 + 青色向下渐变融入地图 */
+.page-index .nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: linear-gradient(180deg, rgba(0, 205, 184, 0.98) 0%, rgba(0, 205, 184, 0.82) 55%, rgba(0, 205, 184, 0) 100%);
 }
 
-.page-index .hint {
-  color: #e64340;
-  font-size: 26rpx;
-  margin-bottom: 12rpx;
-}
-
-.page-index .scan-btn {
-  background-color: #00e6cc;
-  border-radius: 44rpx;
-  font-size: 34rpx;
-}
-
-.page-index .manual {
-  margin-top: 20rpx;
+.page-index .nav-bar {
+  height: 88rpx;
   display: flex;
   align-items: center;
+  padding: 0 32rpx;
+}
+
+.page-index .nav-logo {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 50%;
+  box-shadow: 0 2rpx 8rpx rgba(0, 100, 90, 0.3);
+}
+
+.page-index .nav-title {
+  flex: 1;
+  margin-left: 20rpx;
+  color: #ffffff;
+  font-size: 34rpx;
+  font-weight: bold;
+  letter-spacing: 2rpx;
+  text-shadow: 0 2rpx 6rpx rgba(0, 120, 108, 0.35);
+}
+
+.page-index .nav-bell {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+}
+
+/* 未登录提示（悬浮在导航栏下方） */
+.page-index .hint-float {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.95);
+  color: #e64340;
+  font-size: 24rpx;
+  padding: 12rpx 28rpx;
+  border-radius: 32rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.1);
+  white-space: nowrap;
+}
+
+/* 悬浮扫码按钮：工具栏上方水平居中（手输面板展开时上移避让） */
+.page-index .scan-float {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(190rpx + env(safe-area-inset-bottom));
+  background-color: #00e6cc;
+  color: #ffffff;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+  padding: 0 44rpx;
+  line-height: 88rpx;
+  box-shadow: 0 4rpx 12rpx rgba(0, 230, 204, 0.4);
+}
+
+.page-index .scan-float.raised {
+  bottom: calc(294rpx + env(safe-area-inset-bottom));
+}
+
+/* 编号开锁手输面板 */
+.page-index .manual {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 32rpx;
+  background: #ffffff;
+  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
 }
 
 .page-index .manual-input {
@@ -48,4 +112,165 @@
   margin-left: 16rpx;
   background-color: #00e6cc;
   color: #ffffff;
+}
+
+/* 底部快捷工具栏 */
+.page-index .toolbar {
+  display: flex;
+  background: #ffffff;
+  padding: 20rpx 8rpx calc(16rpx + env(safe-area-inset-bottom));
+  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
+}
+
+.page-index .tool {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.page-index .tool-icon {
+  font-size: 44rpx;
+  line-height: 1.2;
+}
+
+.page-index .tool-icon.price {
+  font-weight: bold;
+  color: #333333;
+}
+
+.page-index .tool-text {
+  font-size: 22rpx;
+  color: #333333;
+}
+
+/* 骑行必读弹窗 */
+.guide-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide-mask .guide-panel {
+  width: 86%;
+  max-height: 80vh;
+  background: #ffffff;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.guide-mask .guide-title {
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: bold;
+  padding: 28rpx 0 16rpx;
+}
+
+.guide-mask .guide-body {
+  height: 56vh;
+  padding: 0 32rpx;
+  box-sizing: border-box;
+}
+
+.guide-mask .guide-section {
+  margin-bottom: 24rpx;
+}
+
+.guide-mask .guide-section-title {
+  font-size: 28rpx;
+  font-weight: bold;
+  color: #00b8a0;
+  margin-bottom: 8rpx;
+}
+
+.guide-mask .guide-section-text {
+  font-size: 26rpx;
+  color: #333333;
+  line-height: 1.7;
+  text-align: justify;
+}
+
+.guide-mask .guide-tail {
+  text-align: center;
+  color: #999999;
+  font-size: 24rpx;
+  padding: 8rpx 0 24rpx;
+}
+
+.guide-mask .guide-btn {
+  margin: 0 32rpx 32rpx;
+  background-color: #00e6cc;
+  color: #ffffff;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+}
+
+.guide-mask .guide-btn.waiting {
+  background-color: #cccccc;
+  color: #ffffff;
+}
+
+/* 搜停车点列表面板 */
+.park-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.park-mask .park-panel {
+  background: #ffffff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 24rpx 0 calc(16rpx + env(safe-area-inset-bottom));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.park-mask .park-title {
+  text-align: center;
+  font-size: 28rpx;
+  color: #999999;
+  padding-bottom: 8rpx;
+}
+
+.park-mask .park-list {
+  max-height: 60vh;
+}
+
+.park-mask .park-row {
+  text-align: center;
+  font-size: 30rpx;
+  color: #333333;
+  padding: 28rpx 32rpx;
+  border-bottom: 2rpx solid #f0f0f0;
+}
+
+.park-mask .park-row:last-child {
+  border-bottom: none;
+}
+
+.park-mask .park-name {
+  color: #333333;
+}
+
+.park-mask .park-dist {
+  color: #999999;
+  font-size: 26rpx;
 }

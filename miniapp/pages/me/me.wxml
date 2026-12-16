@@ -2,19 +2,46 @@
   <view class="profile" wx:if="{{logged}}">
     <view class="avatar">{{nickname[0]}}</view>
     <view class="info">
-      <view class="nickname">{{nickname}}</view>
-      <view class="uid">UID {{userId}}</view>
+      <view class="nickname" wx:if="{{!showNickEdit}}" bindtap="onNickEdit">{{nickname || '未设置昵称'}} <text class="edit-icon">✎</text></view>
+      <view class="nick-edit" wx:if="{{showNickEdit}}">
+        <input class="nick-input" value="{{nickInput}}" bindinput="onNickInput" maxlength="20" />
+        <button size="mini" class="nick-save" bindtap="onNickSave">保存</button>
+        <button size="mini" class="nick-cancel" bindtap="onNickCancel">取消</button>
+      </view>
+      <view class="uid">UID {{userId}}<text wx:if="{{phone}}"> · {{phone}}</text></view>
+      <view class="uid" wx:if="{{memberSinceText}}">{{memberSinceText}} 加入</view>
     </view>
     <button class="logout" size="mini" bindtap="onLogout">退出</button>
   </view>
 
   <view class="login-panel" wx:else>
-    <button type="primary" class="wx-btn" open-type="getUserInfo" bindtap="onWxLogin">微信一键登录</button>
+    <button type="primary" class="wx-btn" bindtap="onWxLogin">微信一键登录</button>
     <view class="debug" wx:if="{{showDebugLogin}}">
       <view class="debug-title">调试登录（手机号 + 密码）</view>
       <input class="debug-input" placeholder="手机号" value="{{debugPhone}}" bindinput="onPhoneInput" type="number" />
       <input class="debug-input" placeholder="密码" value="{{debugPassword}}" bindinput="onPasswordInput" password />
-      <button size="mini" bindtap="onDebugLogin">登录</button>
+      <view class="debug-actions">
+        <button size="mini" bindtap="onDebugLogin">登录</button>
+        <button size="mini" class="reg-toggle" bindtap="onToggleReg">{{showReg ? '收起注册' : '没有账号？注册'}}</button>
+      </view>
+      <view class="reg-panel" wx:if="{{showReg}}">
+        <input class="debug-input" placeholder="手机号" value="{{regPhone}}" bindinput="onRegPhoneInput" type="number" />
+        <input class="debug-input" placeholder="密码（6 位以上）" value="{{regPassword}}" bindinput="onRegPasswordInput" password />
+        <input class="debug-input" placeholder="昵称（选填）" value="{{regNickname}}" bindinput="onRegNicknameInput" />
+        <button size="mini" type="primary" class="reg-btn" bindtap="onRegister">注册</button>
+      </view>
+    </view>
+  </view>
+
+  <view class="menu" wx:if="{{logged}}">
+    <view class="menu-item" bindtap="goOrders">
+      <text>我的订单</text><text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goCoupons">
+      <text>我的优惠券</text><text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goReport">
+      <text>故障上报</text><text class="arrow">›</text>
     </view>
   </view>
 </view>

@@ -1,26 +1,116 @@
 <view class="page-index">
+  <!-- 自定义导航栏：青色渐变悬浮，地图从下方透出 -->
+  <view class="nav" style="padding-top: {{statusBarHeight}}px">
+    <view class="nav-bar">
+      <image class="nav-logo" src="/images/logo.png" mode="aspectFit" />
+      <view class="nav-title">青桔骑行</view>
+      <view class="nav-bell" bindtap="onBellTap">🔔</view>
+    </view>
+  </view>
+
   <map
     class="map"
     id="map"
     latitude="{{latitude}}"
     longitude="{{longitude}}"
-    scale="15"
+    scale="{{scale}}"
     markers="{{markers}}"
-    polyline="{{polyline}}"
+    circles="{{circles}}"
     show-location
+    bindmarkertap="onMarkerTap"
   />
-  <view class="panel">
-    <view class="hint" wx:if="{{!logged}}">尚未登录，请先到「我的」页登录</view>
-    <button type="primary" class="scan-btn" bindtap="onScanTap">扫码开锁</button>
-    <view class="manual">
-      <input
-        class="manual-input"
-        placeholder="或输入车辆编号（如 QJ0001）"
-        value="{{manualNo}}"
-        bindinput="onManualInput"
-        confirm-type="done"
-      />
-      <button class="manual-btn" size="mini" bindtap="onManualUnlock">开锁</button>
+
+  <view class="hint-float" style="top: calc({{statusBarHeight}}px + 108rpx)" wx:if="{{!logged}}">尚未登录，请先到「我的」页登录</view>
+
+  <button class="scan-float {{showManual ? 'raised' : ''}}" bindtap="onScanTap">扫码开锁</button>
+
+  <!-- 编号开锁手输面板（点工具栏展开/收起） -->
+  <view class="manual" wx:if="{{showManual}}">
+    <input
+      class="manual-input"
+      placeholder="输入车辆编号（如 QJ0001）"
+      value="{{manualNo}}"
+      focus="{{showManual}}"
+      bindinput="onManualInput"
+      confirm-type="done"
+    />
+    <button class="manual-btn" size="mini" bindtap="onManualUnlock">开锁</button>
+  </view>
+
+  <!-- 底部快捷工具栏 -->
+  <view class="toolbar">
+    <view class="tool" bindtap="onSearchPark">
+      <view class="tool-icon">🔍</view>
+      <view class="tool-text">搜停车点</view>
+    </view>
+    <view class="tool" bindtap="goReport">
+      <view class="tool-icon">🛠</view>
+      <view class="tool-text">故障上报</view>
+    </view>
+    <view class="tool" bindtap="showPricing">
+      <view class="tool-icon price">¥</view>
+      <view class="tool-text">计价规则</view>
+    </view>
+    <view class="tool" bindtap="showGuide">
+      <view class="tool-icon">📖</view>
+      <view class="tool-text">骑行必读</view>
+    </view>
+    <view class="tool" bindtap="onUnlockByNo">
+      <view class="tool-icon">⌨</view>
+      <view class="tool-text">编号开锁</view>
+    </view>
+  </view>
+
+  <!-- 搜停车点：最近还车点列表面板 -->
+  <view class="park-mask" wx:if="{{parkPanelVisible}}" catchtap="onParkPanelClose">
+    <view class="park-panel" catchtap="">
+      <view class="park-title">附近停车点（点击定位）</view>
+      <scroll-view scroll-y class="park-list">
+        <view
+          class="park-row"
+          wx:for="{{parkList}}"
+          wx:key="latitude"
+          data-idx="{{index}}"
+          bindtap="onParkTap">
+          <text class="park-name">{{item.name}}</text>
+          <text class="park-dist"> · {{item.distText}}</text>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- 计价规则弹窗 -->
+  <view class="guide-mask" wx:if="{{priceVisible}}" catchtap="onPriceClose">
+    <view class="guide-panel" catchtap="onPriceClose">
+      <view class="guide-title">计价规则</view>
+      <scroll-view scroll-y class="guide-body">
+        <view class="guide-section" wx:for="{{priceSections}}" wx:key="title">
+          <view class="guide-section-title">{{item.title}}</view>
+          <text class="guide-section-text">{{item.text}}</text>
+        </view>
+        <view class="guide-tail">以上规则最终解释权以平台公示为准</view>
+      </scroll-view>
+      <button class="guide-btn" bindtap="onPriceClose">我知道了</button>
+    </view>
+  </view>
+
+  <!-- 骑行必读弹窗：倒计时结束前无法退出 -->
+  <view class="guide-mask" wx:if="{{guideVisible}}" catchtap="onGuideClose">
+    <view class="guide-panel" catchtap="onGuideClose">
+      <view class="guide-title">共享单车骑行必读规则</view>
+      <scroll-view scroll-y class="guide-body">
+        <view class="guide-section" wx:for="{{guideSections}}" wx:key="title">
+          <view class="guide-section-title">{{item.title}}</view>
+          <view class="guide-section-text">{{item.text}}</view>
+        </view>
+        <view class="guide-tail">请仔细阅读以上规则后确认</view>
+      </scroll-view>
+      <button
+        class="guide-btn {{guideCountdown > 0 ? 'waiting' : ''}}"
+        bindtap="onGuideConfirm"
+        disabled="{{guideCountdown > 0}}">
+        {{guideCountdown > 0 ? '阅读中 ' + guideCountdown + 's' : '我已阅读并确认'}}
+      </button>
     </view>
   </view>
 </view>

@@ -1,1 +1,75 @@
-/* 扫码页占位样式 */
+/* 扫码用车页 */
+.container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 80rpx 48rpx;
+}
+
+.container .icon {
+  font-size: 96rpx;
+  margin-bottom: 16rpx;
+}
+
+.container .title {
+  font-size: 40rpx;
+  font-weight: bold;
+  color: #333333;
+}
+
+.container .hint {
+  color: #999999;
+  font-size: 26rpx;
+  text-align: center;
+  margin: 16rpx 0 48rpx;
+}
+
+.container .scan-btn {
+  width: 100%;
+  background-color: #00e6cc;
+  border-radius: 44rpx;
+}
+
+.container .divider {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  margin: 56rpx 0 32rpx;
+  color: #999999;
+  font-size: 24rpx;
+}
+
+.container .divider::before,
+.container .divider::after {
+  content: '';
+  flex: 1;
+  height: 2rpx;
+  background: #e0e0e0;
+}
+
+.container .divider text {
+  padding: 0 20rpx;
+}
+
+.container .manual {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.container .manual-input {
+  flex: 1;
+  height: 72rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 36rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
+.container .manual-btn {
+  background-color: #00e6cc;
+  border-radius: 36rpx;
+}

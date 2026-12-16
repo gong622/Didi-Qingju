@@ -32,6 +32,66 @@
   color: #333333;
 }
 
+.page-riding .pay-line {
+  margin-top: 12rpx;
+  color: #00e6cc;
+  font-weight: bold;
+}
+
+.page-riding .coupon-box {
+  width: 100%;
+  margin-top: 32rpx;
+}
+
+.page-riding .coupon-title {
+  color: #999999;
+  font-size: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.page-riding .coupon-item {
+  background: #ffffff;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 16rpx;
+  padding: 20rpx 28rpx;
+  margin-bottom: 16rpx;
+  display: flex;
+  align-items: center;
+}
+
+.page-riding .coupon-item.active {
+  border-color: #00e6cc;
+  background: #e0faf7;
+}
+
+.page-riding .c-amount {
+  color: #00e6cc;
+  font-size: 36rpx;
+  font-weight: bold;
+  min-width: 130rpx;
+}
+
+.page-riding .c-info {
+  flex: 1;
+  margin-left: 20rpx;
+}
+
+.page-riding .c-name {
+  font-size: 28rpx;
+  font-weight: bold;
+}
+
+.page-riding .c-cond {
+  font-size: 22rpx;
+  color: #999999;
+  margin-top: 4rpx;
+}
+
+.page-riding .c-check {
+  color: #00e6cc;
+  font-size: 26rpx;
+}
+
 .page-riding .tips {
   margin-top: 32rpx;
   font-size: 24rpx;
@@ -42,4 +102,17 @@
   margin-top: 64rpx;
   width: 100%;
   border-radius: 44rpx;
+}
+
+.page-riding .links {
+  margin-top: 32rpx;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  color: #999999;
+  font-size: 26rpx;
+}
+
+.page-riding .link {
+  color: #00e6cc;
 }

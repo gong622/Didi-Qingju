@@ -97,3 +97,25 @@
   line-height: 1.6;
   padding: 0 24rpx;
 }
+
+.page-order .actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.page-order .track-btn {
+  margin: 0;
+  font-size: 24rpx;
+  line-height: 1.6;
+  padding: 0 24rpx;
+  color: #00e6cc;
+  background: #e0faf7;
+}
+
+.page-order .list-footer {
+  text-align: center;
+  color: #999999;
+  font-size: 24rpx;
+  padding: 24rpx 0 40rpx;
+}
