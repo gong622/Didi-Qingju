@@ -17,6 +17,7 @@ import (
 	"qingju-bike/app/payment-service/internal/data"
 	"qingju-bike/app/payment-service/internal/server"
 	"qingju-bike/app/payment-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -49,6 +50,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
