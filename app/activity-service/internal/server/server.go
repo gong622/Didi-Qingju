@@ -53,7 +53,7 @@ func NewGRPCServer(c *conf.Server, authC *conf.Auth, svc *service.ActivityServic
 	return srv
 }
 
-// chain 通用中间件 + JWT 鉴权（券列表允许未登录浏览，领取/创建需登录）
+// chain 通用中间件 + JWT 鉴权（券列表允许未登录浏览，领取/创建需登录；服务间 gRPC 内网调用免鉴权）
 func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	mws := pkgmiddleware.DefaultChain(logger)
 	authOpts := pkgauth.Options{
@@ -72,6 +72,7 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 			return false
 		}
 	}
-	mws = append(mws, pkgauth.ServerMiddleware(authOpts, skip))
+	mws = append(mws, pkgauth.ServerMiddleware(authOpts,
+		pkgauth.CombineSkip(skip, pkgauth.InternalGRPCSkip())))
 	return middleware.Chain(mws...)
 }

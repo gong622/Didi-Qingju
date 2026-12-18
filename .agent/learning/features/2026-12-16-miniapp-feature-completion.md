@@ -45,3 +45,9 @@
 - 前端：riding 页选券（联表模板展示，券后价预估）、结算传券、弹窗展示原价/券抵/实付；订单列表展示实付与券抵明细。
 - 踩坑：① 抵扣未封顶就落库（单测抓出，discount>fee 时未截断）；② 券校验放在写终态之后，失败时内存实体已被污染（重排为「先校验后写终态」）；③ proto 生成物 gitignore，`bash scripts/proto-gen.sh` 同时覆盖 api 与各服务 conf.proto。
 - 验证：全仓 `go build ./...` 通过；`go test ./...` 8 个包全绿（新增 activity UseCoupon 3 用例、order 抵扣 3 用例：正常抵扣/封顶不建支付单/券失败保持骑行中）；前端改动 `node --check` 通过。未做端到端联调（需起全部服务+微信开发者工具）。
+
+## 2026-12-16 追加 2：API 级 e2e 已打通（发现并修复 activity gRPC 鉴权缺口）
+
+- 联调发现带券还车 401 missing token：activity-service 鉴权 skip 白名单漏挂 `InternalGRPCSkip()`，order 结算的 UseCoupon gRPC 被拦截，详见 `.agent/learning/bugs/2026-12-16-优惠券结算401-activity漏挂gRPC免鉴权.md`（已修复并验证）。
+- e2e 实测（网关 8088）：正常抵扣（fee=150/discount=100/pay=50）、封顶（¥10 券 discount 截断到 150）、券核销 CAS 防重（重复核销 409）、车辆复位均通过。
+- 勘误：AutoMigrate 实际只加列 discount_cent/user_coupon_id；`pay_amount_cent` 无落库列，响应由 biz `PayAmount()` 现算，GetOrder 重载正确。
