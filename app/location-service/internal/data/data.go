@@ -78,6 +78,23 @@ func (r *locationRepository) Save(ctx context.Context, p *biz.LocationPoint) err
 	}).Error
 }
 
+// SaveBatch 批量落库：分块多行 INSERT（每块 500 行，防止单条 SQL 超 max_allowed_packet）
+func (r *locationRepository) SaveBatch(ctx context.Context, points []*biz.LocationPoint) error {
+	if len(points) == 0 {
+		return nil
+	}
+	pos := make([]LocationPO, 0, len(points))
+	for _, p := range points {
+		pos = append(pos, LocationPO{
+			OrderID:    p.OrderID,
+			Latitude:   p.Latitude,
+			Longitude:  p.Longitude,
+			ReportedAt: p.ReportedAt,
+		})
+	}
+	return r.data.db.WithContext(ctx).CreateInBatches(&pos, 500).Error
+}
+
 func (r *locationRepository) Latest(ctx context.Context, orderID int64) (*biz.LocationPoint, error) {
 	var po LocationPO
 	if err := r.data.db.WithContext(ctx).

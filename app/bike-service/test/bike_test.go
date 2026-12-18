@@ -37,6 +37,14 @@ func (m *memoryBikeRepo) UpdateStatus(ctx context.Context, bikeNo string, status
 	return nil
 }
 
+func (m *memoryBikeRepo) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
+	out := make([]*biz.Bike, 0)
+	for _, b := range m.bikes {
+		out = append(out, b)
+	}
+	return out, int64(len(out)), nil
+}
+
 func (m *memoryBikeRepo) GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error {
 	return nil
 }

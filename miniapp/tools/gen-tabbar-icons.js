@@ -120,6 +120,15 @@ function drawMe(buf, col) {
   fillEllipseClipped(buf, 40.5, 62, 27, 24, 45, 76, col)
 }
 
+function drawRideCard(buf, col) {
+  // 卡片：圆角矩形卡面 + 顶部磁条 + 右下角小圆点
+  for (let y = 0; y < SIZE; y++)
+    for (let x = 0; x < SIZE; x++)
+      if (inRoundRect(x + 0.5, y + 0.5, 8, 18, 73, 63, 10)) put(buf, x, y, col)
+  clearRect(buf, 16, 28, 65, 34)   // 磁条镂空
+  clearRect(buf, 16, 44, 16, 53)   // 预留（保持卡面留白节奏）
+}
+
 // 圆角矩形命中测试（SDF 写法）
 function inRoundRect(x, y, x1, y1, x2, y2, r) {
   if (x < x1 || x > x2 || y < y1 || y > y2) return false
@@ -130,19 +139,28 @@ function inRoundRect(x, y, x1, y1, x2, y2, r) {
   return ax * ax + ay * ay <= r * r
 }
 
-// 品牌 Logo：青色圆底 + 白色圆角方环，右上角开口（青桔风格）
-function drawLogo(buf) {
-  const teal = [0, 200, 168]
-  const white = [255, 255, 255]
-  fillCircle(buf, 40.5, 40.5, 40, teal)
-  for (let y = 0; y < SIZE; y++)
-    for (let x = 0; x < SIZE; x++) {
-      const outer = inRoundRect(x + 0.5, y + 0.5, 16, 16, 65, 65, 18)
-      const inner = inRoundRect(x + 0.5, y + 0.5, 29, 29, 52, 52, 10)
-      if (outer && !inner) put(buf, x, y, white)
-    }
-  // 右上角开口：清掉环的右上段
-  clearRect(buf, 52, 8, 80, 30)
+// 品牌 Logo：静态设计稿存为 images/logo-app.png（青色圆角方块全彩版，浅色背景用）；
+// 顶栏导航在品牌色背景上，用透明底白色标记版 logo.png（本脚本生成，青色透出导航栏）
+function drawLogoMark(buf, col) {
+  // 车轮：白色粗环 + 中心轮毂
+  fillCircle(buf, 32, 47, 26, col)
+  clearCircle(buf, 32, 47, 16)
+  fillCircle(buf, 32, 47, 5.5, col)
+  // 定位水滴：圆头 + 指向车轮的尾巴
+  fillCircle(buf, 55, 25, 14, col)
+  fillTriangle(buf, [44, 32], [66, 33], [41, 50], col)
+  // 水滴中心镂空（透出导航栏品牌色，对应全彩版中的青色圆点）
+  clearCircle(buf, 55, 25, 5.5)
+}
+
+// clearCircle：圆形区域还原为透明
+function clearCircle(buf, cx, cy, r) {
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+    for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
+      if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) {
+        const i = (y * SIZE + x) * 4
+        buf[i + 3] = 0
+      }
 }
 
 function render(drawFn, file) {
@@ -157,9 +175,11 @@ function render(drawFn, file) {
 fs.mkdirSync(OUT_DIR, { recursive: true })
 render(drawHome, 'tab-home.png')
 render(drawMe, 'tab-me.png')
+render(drawRideCard, 'tab-ride-card.png')
 
-// Logo 单色版（透明底）
-const logo = newCanvas()
-drawLogo(logo)
-fs.writeFileSync(path.join(OUT_DIR, 'logo.png'), encodePNG(logo, SIZE, SIZE))
+// 顶栏透明底白色标记版 logo
+const logoMark = newCanvas()
+drawLogoMark(logoMark, [255, 255, 255])
+fs.writeFileSync(path.join(OUT_DIR, 'logo.png'), encodePNG(logoMark, SIZE, SIZE))
+
 console.log('generated:', fs.readdirSync(OUT_DIR).join(', '))

@@ -10,6 +10,7 @@ import (
 	"github.com/go-kratos/kratos/v2/config"
 	"github.com/go-kratos/kratos/v2/config/file"
 	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v2/transport"
 
 	"qingju-bike/app/bike-service/internal/biz"
 	"qingju-bike/app/bike-service/internal/conf"
@@ -76,11 +77,21 @@ func main() {
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)
 
+	// MQTT 车锁上报消费者（弱依赖：data.mqtt.addr 为空则不启用）
+	services := []transport.Server{httpSrv, grpcSrv}
+	mqttConsumer, err := data.NewMQTTConsumer(bc.Data, useCase, logger)
+	if err != nil {
+		panic(err)
+	}
+	if mqttConsumer != nil {
+		services = append(services, mqttConsumer)
+	}
+
 	app := kratos.New(
 		kratos.Name("bike-service"),
 		kratos.Version("v0.1.0"),
 		kratos.Logger(logger),
-		kratos.Server(httpSrv, grpcSrv),
+		kratos.Server(services...),
 	)
 
 	if err := app.Run(); err != nil {

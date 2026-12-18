@@ -64,6 +64,7 @@ func (s *AuthService) WxLogin(ctx context.Context, req *v1.WxLoginRequest) (*v1.
 // issueToken 签发 JWT
 func (s *AuthService) issueToken(u *biz.User) (*v1.LoginReply, error) {
 	claims := auth.NewClaims(u.ID, u.Nickname, s.authO.Issuer, s.authO.Expire)
+	claims.Role = u.Role
 	token, err := auth.Sign(s.authO, claims)
 	if err != nil {
 		return nil, errors.Internal("sign token: %v", err)
@@ -73,5 +74,6 @@ func (s *AuthService) issueToken(u *biz.User) (*v1.LoginReply, error) {
 		UserId:    u.ID,
 		Nickname:  u.Nickname,
 		ExpiresAt: claims.ExpiresAt.Unix(),
+		Role:      u.Role,
 	}, nil
 }

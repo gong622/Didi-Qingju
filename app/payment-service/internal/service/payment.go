@@ -29,6 +29,7 @@ func toPaymentPB(p *biz.Payment) *v1.Payment {
 		AmountCent:    p.AmountCent,
 		Status:        p.Status,
 		TransactionId: p.TransactionID,
+		BizType:       p.BizType,
 		CreatedAt:     p.CreatedAt.Unix(),
 		PaidAt:        p.PaidAt.Unix(),
 	}
@@ -36,7 +37,7 @@ func toPaymentPB(p *biz.Payment) *v1.Payment {
 
 // CreatePayment 创建支付单
 func (s *PaymentService) CreatePayment(ctx context.Context, req *v1.CreatePaymentRequest) (*v1.CreatePaymentReply, error) {
-	p, params, err := s.uc.Create(ctx, req.OrderId, req.UserId, req.Channel, req.AmountCent)
+	p, params, err := s.uc.Create(ctx, req.OrderId, req.UserId, req.Channel, req.BizType, req.AmountCent)
 	if err != nil {
 		return nil, err
 	}

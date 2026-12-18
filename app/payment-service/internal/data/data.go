@@ -23,6 +23,7 @@ type PaymentPO struct {
 	AmountCent    int64
 	Status        int32
 	TransactionID string `gorm:"size:64"`
+	BizType       string `gorm:"size:16;default:order"` // order=骑行订单 ride_card=购卡
 	CreatedAt     time.Time
 	PaidAt        *time.Time // 支付完成时间；未支付为 NULL（避免零值 time.Time 写库报错）
 	UpdatedAt     time.Time
@@ -83,6 +84,7 @@ func toPaymentPO(p *biz.Payment) *PaymentPO {
 		AmountCent:    p.AmountCent,
 		Status:        p.Status,
 		TransactionID: p.TransactionID,
+		BizType:       p.BizType,
 		CreatedAt:     p.CreatedAt,
 	}
 	if !p.PaidAt.IsZero() {
@@ -100,12 +102,21 @@ func toPayment(po *PaymentPO) *biz.Payment {
 		AmountCent:    po.AmountCent,
 		Status:        po.Status,
 		TransactionID: po.TransactionID,
+		BizType:       normalizePOBizType(po.BizType),
 		CreatedAt:     po.CreatedAt,
 	}
 	if po.PaidAt != nil {
 		p.PaidAt = *po.PaidAt
 	}
 	return p
+}
+
+// normalizePOBizType 兼容历史数据：biz_type 为空的存量支付单按 order 处理
+func normalizePOBizType(t string) string {
+	if t == "" {
+		return biz.BizTypeOrder
+	}
+	return t
 }
 
 func (r *paymentRepository) Save(ctx context.Context, p *biz.Payment) error {

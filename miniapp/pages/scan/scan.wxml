@@ -17,3 +17,20 @@
     <button type="primary" class="manual-btn" size="mini" bindtap="onManualUnlock" disabled="{{loading}}">开锁</button>
   </view>
 </view>
+
+<!-- 开锁前确认：扫码/输号成功后先确认，再开锁 -->
+<view class="confirm-mask" wx:if="{{confirmVisible}}" catchtap="onCancelConfirm">
+  <view class="confirm-panel" catchtap="">
+    <view class="confirm-title">开锁前请确认</view>
+    <view class="confirm-bike">车辆编号 {{pendingBikeNo}}</view>
+    <view class="confirm-item" wx:for="{{confirmItems}}" wx:key="*this">
+      <text class="confirm-dot"></text>
+      <text class="confirm-text">{{item}}</text>
+    </view>
+    <view class="confirm-price" bindtap="onPriceDetail">{{priceLine}} · 查看计价 ›</view>
+    <button class="confirm-btn" bindtap="onConfirmUnlock" disabled="{{loading}}">
+      {{loading ? '开锁中…' : '确认开锁'}}
+    </button>
+    <view class="confirm-cancel" bindtap="onCancelConfirm">取消</view>
+  </view>
+</view>

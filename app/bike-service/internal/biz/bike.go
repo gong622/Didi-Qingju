@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2/log"
 
+	"qingju-bike/pkg/auth"
 	"qingju-bike/pkg/errors"
 	"qingju-bike/pkg/idgen"
 )
@@ -43,6 +44,7 @@ type BikeRepo interface {
 	Save(ctx context.Context, b *Bike) error
 	FindByNo(ctx context.Context, bikeNo string) (*Bike, error)
 	UpdateStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
+	List(ctx context.Context, offset, limit int) ([]*Bike, int64, error)
 	GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error
 	GeoRemove(ctx context.Context, bikeNo string) error
 	GeoNearby(ctx context.Context, lat, lng, radiusKm float64, limit int) ([]NearbyBike, error)
@@ -122,4 +124,18 @@ func (uc *BikeUseCase) Create(ctx context.Context, bikeNo string, battery float6
 		_ = uc.repo.GeoUpsert(ctx, bikeNo, lat, lng)
 	}
 	return b, nil
+}
+
+// ListBikes 管理端车辆全量分页列表（admin）
+func (uc *BikeUseCase) ListBikes(ctx context.Context, pageNum, pageSize int) ([]*Bike, int64, error) {
+	if !auth.IsAdmin(ctx) {
+		return nil, 0, auth.PermissionDeniedErr()
+	}
+	if pageNum <= 0 {
+		pageNum = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	return uc.repo.List(ctx, (pageNum-1)*pageSize, pageSize)
 }

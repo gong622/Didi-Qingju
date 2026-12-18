@@ -24,7 +24,8 @@ type UserPO struct {
 	Salt         string `gorm:"size:32"`
 	Nickname     string `gorm:"size:64"`
 	Avatar       string `gorm:"size:256"`
-	OpenID       string `gorm:"uniqueIndex;size:64"`
+	OpenID       *string `gorm:"uniqueIndex;size:64"` // 微信 openid；非微信用户为 NULL（空串会撞唯一索引）
+	Role         string `gorm:"size:16;default:user"` // user 普通用户 / admin 管理员
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -56,6 +57,9 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	}
 	if err := db.AutoMigrate(&UserPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate users: %w", err)
+	}
+	if err := seedAdminUser(db, logHelper); err != nil {
+		return nil, func() {}, fmt.Errorf("seed admin user: %w", err)
 	}
 	cleanup := func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -99,6 +103,10 @@ func NewUserRepo(data *Data) biz.UserRepo {
 }
 
 func toPO(u *biz.User) *UserPO {
+	var openID *string
+	if u.OpenID != "" {
+		openID = &u.OpenID
+	}
 	return &UserPO{
 		ID:           u.ID,
 		Phone:        u.Phone,
@@ -106,22 +114,27 @@ func toPO(u *biz.User) *UserPO {
 		Salt:         u.Salt,
 		Nickname:     u.Nickname,
 		Avatar:       u.Avatar,
-		OpenID:       u.OpenID,
+		OpenID:       openID,
+		Role:         u.Role,
 	}
 }
 
 func toBiz(po *UserPO) *biz.User {
-	return &biz.User{
+	u := &biz.User{
 		ID:           po.ID,
 		Phone:        po.Phone,
 		PasswordHash: po.PasswordHash,
 		Salt:         po.Salt,
 		Nickname:     po.Nickname,
 		Avatar:       po.Avatar,
-		OpenID:       po.OpenID,
+		Role:         po.Role,
 		CreatedAt:    po.CreatedAt,
 		UpdatedAt:    po.UpdatedAt,
 	}
+	if po.OpenID != nil {
+		u.OpenID = *po.OpenID
+	}
+	return u
 }
 
 func (r *userRepository) Save(ctx context.Context, u *biz.User) error {

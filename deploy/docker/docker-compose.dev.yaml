@@ -1,4 +1,4 @@
-# 青桔单车本地开发基础设施编排（MySQL / Redis / Kafka）
+# 青桔单车本地开发基础设施编排（MySQL / Redis / Kafka / EMQX）
 # 用法: docker compose -f deploy/docker/docker-compose.dev.yaml up -d
 name: qingju-bike
 
@@ -52,6 +52,22 @@ services:
     volumes:
       - kafka-data:/bitnami/kafka
 
+  # MQTT broker：IoT 车锁消息接入（MQTTX 可直连 11883 调试，管理台 18083 默认 admin/public）
+  # 宿主端口 11883 避让其他项目占用的 1883
+  emqx:
+    image: emqx/emqx:5.8
+    container_name: qingju-emqx
+    ports:
+      - "11883:1883"
+      - "18083:18083"
+    volumes:
+      - emqx-data:/opt/emqx/data
+    healthcheck:
+      test: ["CMD", "emqx", "ctl", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
   # 各业务服务接入示例（取消注释并按需调整；镜像需先 make docker 构建）
   # user-service:
   #   image: qingju/user-service:dev
@@ -80,3 +96,4 @@ volumes:
   mysql-data:
   redis-data:
   kafka-data:
+  emqx-data:

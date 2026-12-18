@@ -1,4 +1,5 @@
-/* 首页：全屏地图 + 底部快捷工具栏 */
+/* 首页：全屏地图 + 状态机主按钮 + 决策卡抽屉
+   色彩语义：青绿=可骑/主操作，红=禁止/危险，灰=不可用 */
 .page-index {
   width: 100%;
   height: 100vh;
@@ -12,14 +13,14 @@
   width: 100%;
 }
 
-/* 自定义导航栏：状态栏自适应 + 青色向下渐变融入地图 */
+/* 自定义导航栏：品牌纯色微渐变，状态栏自适应（不再向下透明渐变，避免地图文字透底） */
 .page-index .nav {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 50;
-  background: linear-gradient(180deg, rgba(0, 205, 184, 0.98) 0%, rgba(0, 205, 184, 0.82) 55%, rgba(0, 205, 184, 0) 100%);
+  background: linear-gradient(180deg, #00d1c1 0%, #00c4b5 100%);
 }
 
 .page-index .nav-bar {
@@ -32,8 +33,6 @@
 .page-index .nav-logo {
   width: 60rpx;
   height: 60rpx;
-  border-radius: 50%;
-  box-shadow: 0 2rpx 8rpx rgba(0, 100, 90, 0.3);
 }
 
 .page-index .nav-title {
@@ -41,85 +40,218 @@
   margin-left: 20rpx;
   color: #ffffff;
   font-size: 34rpx;
-  font-weight: bold;
+  font-weight: 600;
   letter-spacing: 2rpx;
-  text-shadow: 0 2rpx 6rpx rgba(0, 120, 108, 0.35);
 }
 
 .page-index .nav-bell {
-  width: 56rpx;
-  height: 56rpx;
+  width: 44rpx;
+  height: 44rpx;
+  padding: 12rpx;
+}
+
+/* 地图右上悬浮控制 */
+.page-index .map-ctrls {
+  position: fixed;
+  right: 24rpx;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.page-index .map-ctrl {
+  width: 80rpx;
+  height: 80rpx;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.25);
+  background: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.08);
 }
 
-/* 未登录提示（悬浮在导航栏下方） */
-.page-index .hint-float {
-  position: absolute;
+.page-index .map-ctrl-icon {
+  width: 44rpx;
+  height: 44rpx;
+}
+
+/* 状态提示条 */
+.page-index .state-banner {
+  position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(255, 255, 255, 0.95);
-  color: #e64340;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  max-width: 80%;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2rpx solid #ffd591;
+  color: #ad4e00;
   font-size: 24rpx;
   padding: 12rpx 28rpx;
   border-radius: 32rpx;
-  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.1);
-  white-space: nowrap;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.1);
 }
 
-/* 悬浮扫码按钮：工具栏上方水平居中（手输面板展开时上移避让） */
-.page-index .scan-float {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(190rpx + env(safe-area-inset-bottom));
-  background-color: #00e6cc;
-  color: #ffffff;
-  border-radius: 44rpx;
-  font-size: 30rpx;
-  padding: 0 44rpx;
-  line-height: 88rpx;
-  box-shadow: 0 4rpx 12rpx rgba(0, 230, 204, 0.4);
+.page-index .state-banner.tappable {
+  color: #008576;
+  border-color: #00d1c1;
 }
 
-.page-index .scan-float.raised {
-  bottom: calc(294rpx + env(safe-area-inset-bottom));
+.page-index .state-banner-go {
+  font-size: 28rpx;
 }
 
-/* 编号开锁手输面板 */
-.page-index .manual {
+/* 底部栈：主按钮宽 86%、距安全区 24rpx */
+.page-index .bottom-stack {
+  position: fixed;
+  left: 7%;
+  width: 86%;
+  bottom: calc(24rpx + env(safe-area-inset-bottom));
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+/* 骑行中行程卡 */
+.page-index .ride-card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.08);
+  padding: 28rpx 32rpx;
   display: flex;
   align-items: center;
-  padding: 20rpx 32rpx;
-  background: #ffffff;
-  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
 }
 
-.page-index .manual-input {
+.page-index .ride-info {
   flex: 1;
-  height: 64rpx;
-  padding: 0 20rpx;
-  border: 2rpx solid #e0e0e0;
-  border-radius: 32rpx;
+}
+
+.page-index .ride-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.page-index .ride-sub {
+  margin-top: 8rpx;
   font-size: 26rpx;
+  color: #666666;
 }
 
-.page-index .manual-btn {
-  margin-left: 16rpx;
-  background-color: #00e6cc;
-  color: #ffffff;
+.page-index .ride-end {
+  background: #fa515126;
+  color: #fa5151;
+  font-size: 26rpx;
+  font-weight: 600;
+  padding: 14rpx 28rpx;
+  border-radius: 32rpx;
 }
 
-/* 底部快捷工具栏 */
-.page-index .toolbar {
-  display: flex;
+/* 决策卡抽屉 */
+.page-index .sheet {
   background: #ffffff;
-  padding: 20rpx 8rpx calc(16rpx + env(safe-area-inset-bottom));
-  box-shadow: 0 -4rpx 12rpx rgba(0, 0, 0, 0.08);
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.page-index .sheet-head {
+  padding: 12rpx 32rpx 20rpx;
+  position: relative;
+}
+
+.page-index .grabber {
+  width: 64rpx;
+  height: 8rpx;
+  border-radius: 4rpx;
+  background: #e0e0e0;
+  margin: 0 auto 16rpx;
+}
+
+.page-index .decide-main {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+  padding-right: 56rpx;
+}
+
+.page-index .decide-sub {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: #999999;
+  padding-right: 56rpx;
+}
+
+.page-index .sheet-arrow {
+  position: absolute;
+  right: 32rpx;
+  top: 44rpx;
+  font-size: 26rpx;
+  color: #999999;
+}
+
+.page-index .dock-actions {
+  position: absolute;
+  right: 32rpx;
+  top: 40rpx;
+}
+
+.page-index .dock-nav-btn {
+  background: #00d1c126;
+  color: #008576;
+  font-size: 24rpx;
+  font-weight: 600;
+  padding: 12rpx 28rpx;
+  border-radius: 28rpx;
+}
+
+.page-index .sheet-body {
+  max-height: 40vh;
+  border-top: 2rpx solid #f0f0f0;
+}
+
+.page-index .dock-row {
+  display: flex;
+  align-items: center;
+  padding: 24rpx 32rpx;
+  border-bottom: 2rpx solid #f5f5f5;
+}
+
+.page-index .dock-row:last-of-type {
+  border-bottom: none;
+}
+
+.page-index .dock-info {
+  flex: 1;
+}
+
+.page-index .dock-name {
+  font-size: 28rpx;
+  color: #1a1a1a;
+}
+
+.page-index .dock-meta {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #999999;
+}
+
+.page-index .sheet-empty {
+  text-align: center;
+  color: #999999;
+  font-size: 26rpx;
+  padding: 40rpx 0;
+}
+
+/* 工具条：3 个入口，统一线性图标 */
+.page-index .tool-row {
+  display: flex;
+  border-top: 2rpx solid #f0f0f0;
+  padding: 16rpx 0 20rpx;
 }
 
 .page-index .tool {
@@ -127,17 +259,12 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8rpx;
+  gap: 6rpx;
 }
 
 .page-index .tool-icon {
-  font-size: 44rpx;
-  line-height: 1.2;
-}
-
-.page-index .tool-icon.price {
-  font-weight: bold;
-  color: #333333;
+  width: 40rpx;
+  height: 40rpx;
 }
 
 .page-index .tool-text {
@@ -145,7 +272,44 @@
   color: #333333;
 }
 
-/* 骑行必读弹窗 */
+/* 主按钮：高对比深青底白字（白字对比度 ≥ 4.5:1）+ 细白边 + 投影 */
+.main-btn {
+  width: 100%;
+  height: 88rpx;
+  border-radius: 44rpx;
+  background: #008576;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  border: 2rpx solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8rpx 24rpx rgba(0, 133, 118, 0.35);
+  padding: 0;
+}
+
+.main-btn::after {
+  border: none;
+}
+
+.main-btn-icon {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.main-btn.disabled,
+.main-btn.muted {
+  background: #e0e0e0;
+  color: #666666;
+  border: none;
+  box-shadow: none;
+  font-weight: 400;
+}
+
+/* 计价规则 / 骑行必读弹窗（沿用原有结构） */
 .guide-mask {
   position: fixed;
   top: 0;
@@ -172,7 +336,7 @@
 .guide-mask .guide-title {
   text-align: center;
   font-size: 32rpx;
-  font-weight: bold;
+  font-weight: 600;
   padding: 28rpx 0 16rpx;
 }
 
@@ -188,8 +352,8 @@
 
 .guide-mask .guide-section-title {
   font-size: 28rpx;
-  font-weight: bold;
-  color: #00b8a0;
+  font-weight: 600;
+  color: #008576;
   margin-bottom: 8rpx;
 }
 
@@ -209,7 +373,7 @@
 
 .guide-mask .guide-btn {
   margin: 0 32rpx 32rpx;
-  background-color: #00e6cc;
+  background-color: #008576;
   color: #ffffff;
   border-radius: 44rpx;
   font-size: 30rpx;
@@ -218,59 +382,4 @@
 .guide-mask .guide-btn.waiting {
   background-color: #cccccc;
   color: #ffffff;
-}
-
-/* 搜停车点列表面板 */
-.park-mask {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.35);
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.park-mask .park-panel {
-  background: #ffffff;
-  border-radius: 24rpx 24rpx 0 0;
-  padding: 24rpx 0 calc(16rpx + env(safe-area-inset-bottom));
-  max-height: 70vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.park-mask .park-title {
-  text-align: center;
-  font-size: 28rpx;
-  color: #999999;
-  padding-bottom: 8rpx;
-}
-
-.park-mask .park-list {
-  max-height: 60vh;
-}
-
-.park-mask .park-row {
-  text-align: center;
-  font-size: 30rpx;
-  color: #333333;
-  padding: 28rpx 32rpx;
-  border-bottom: 2rpx solid #f0f0f0;
-}
-
-.park-mask .park-row:last-child {
-  border-bottom: none;
-}
-
-.park-mask .park-name {
-  color: #333333;
-}
-
-.park-mask .park-dist {
-  color: #999999;
-  font-size: 26rpx;
 }

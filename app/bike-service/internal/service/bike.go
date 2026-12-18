@@ -7,6 +7,7 @@ import (
 	v1 "qingju-bike/api/bike/v1"
 	common "qingju-bike/api/common/v1"
 	"qingju-bike/app/bike-service/internal/biz"
+	"qingju-bike/pkg/auth"
 )
 
 // BikeService 车辆服务实现
@@ -135,4 +136,143 @@ func (s *BikeService) ValidateLocation(ctx context.Context, req *v1.ValidateLoca
 		NearestPointName: check.NearestName,
 		NearestDistM:     check.NearestDistM,
 	}, nil
+}
+
+// CreateFence 新建围栏（admin）
+func (s *BikeService) CreateFence(ctx context.Context, req *v1.CreateFenceRequest) (*v1.OperationFence, error) {
+	f, err := s.opUC.CreateFence(ctx, &biz.OperationFence{
+		Name:      req.Name,
+		FenceType: req.FenceType,
+		CenterLat: req.CenterLatitude,
+		CenterLng: req.CenterLongitude,
+		RadiusM:   req.RadiusM,
+		MinLat:    req.MinLatitude,
+		MinLng:    req.MinLongitude,
+		MaxLat:    req.MaxLatitude,
+		MaxLng:    req.MaxLongitude,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toFencePB(f), nil
+}
+
+// UpdateFence 更新围栏（admin）
+func (s *BikeService) UpdateFence(ctx context.Context, req *v1.UpdateFenceRequest) (*v1.OperationFence, error) {
+	f, err := s.opUC.UpdateFence(ctx, &biz.OperationFence{
+		ID:        req.Id,
+		Name:      req.Name,
+		FenceType: req.FenceType,
+		CenterLat: req.CenterLatitude,
+		CenterLng: req.CenterLongitude,
+		RadiusM:   req.RadiusM,
+		MinLat:    req.MinLatitude,
+		MinLng:    req.MinLongitude,
+		MaxLat:    req.MaxLatitude,
+		MaxLng:    req.MaxLongitude,
+		Status:    req.Status,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toFencePB(f), nil
+}
+
+// DeleteFence 删除围栏（admin）
+func (s *BikeService) DeleteFence(ctx context.Context, req *v1.DeleteFenceRequest) (*common.Empty, error) {
+	if err := s.opUC.DeleteFence(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	return &common.Empty{}, nil
+}
+
+// CreateParkPoint 新建还车点（admin）
+func (s *BikeService) CreateParkPoint(ctx context.Context, req *v1.CreateParkPointRequest) (*v1.ParkPoint, error) {
+	p, err := s.opUC.CreateParkPoint(ctx, &biz.ParkPoint{
+		Name:      req.Name,
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
+		RadiusM:   req.RadiusM,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toParkPointPB(p), nil
+}
+
+// UpdateParkPoint 更新还车点（admin）
+func (s *BikeService) UpdateParkPoint(ctx context.Context, req *v1.UpdateParkPointRequest) (*v1.ParkPoint, error) {
+	p, err := s.opUC.UpdateParkPoint(ctx, &biz.ParkPoint{
+		ID:        req.Id,
+		Name:      req.Name,
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
+		RadiusM:   req.RadiusM,
+		Status:    req.Status,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toParkPointPB(p), nil
+}
+
+// DeleteParkPoint 删除还车点（admin）
+func (s *BikeService) DeleteParkPoint(ctx context.Context, req *v1.DeleteParkPointRequest) (*common.Empty, error) {
+	if err := s.opUC.DeleteParkPoint(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	return &common.Empty{}, nil
+}
+
+// CreateBike 注册新车辆（admin）
+func (s *BikeService) CreateBike(ctx context.Context, req *v1.CreateBikeRequest) (*v1.Bike, error) {
+	// biz.Create 亦被内部流程/测试复用，管理面鉴权在 HTTP 入口收口
+	if !auth.IsAdmin(ctx) {
+		return nil, auth.PermissionDeniedErr()
+	}
+	b, err := s.uc.Create(ctx, req.BikeNo, req.Battery, req.Latitude, req.Longitude)
+	if err != nil {
+		return nil, err
+	}
+	return toBikePB(b), nil
+}
+
+// ListBikes 车辆全量分页列表（admin）
+func (s *BikeService) ListBikes(ctx context.Context, req *v1.ListBikesRequest) (*v1.ListBikesReply, error) {
+	bikes, total, err := s.uc.ListBikes(ctx, int(req.PageNum), int(req.PageSize))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.Bike, 0, len(bikes))
+	for _, b := range bikes {
+		out = append(out, toBikePB(b))
+	}
+	return &v1.ListBikesReply{Bikes: out, Total: total}, nil
+}
+
+func toFencePB(f *biz.OperationFence) *v1.OperationFence {
+	return &v1.OperationFence{
+		Id:              f.ID,
+		Name:            f.Name,
+		FenceType:       f.FenceType,
+		CenterLatitude:  f.CenterLat,
+		CenterLongitude: f.CenterLng,
+		RadiusM:         f.RadiusM,
+		MinLatitude:     f.MinLat,
+		MinLongitude:    f.MinLng,
+		MaxLatitude:     f.MaxLat,
+		MaxLongitude:    f.MaxLng,
+		Status:          f.Status,
+	}
+}
+
+func toParkPointPB(p *biz.ParkPoint) *v1.ParkPoint {
+	return &v1.ParkPoint{
+		Id:        p.ID,
+		Name:      p.Name,
+		Latitude:  p.Latitude,
+		Longitude: p.Longitude,
+		RadiusM:   p.RadiusM,
+		Status:    p.Status,
+	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2/log"
 
+	"qingju-bike/pkg/auth"
 	"qingju-bike/pkg/errors"
 	"qingju-bike/pkg/idgen"
 	"qingju-bike/pkg/utils"
@@ -21,6 +22,7 @@ type User struct {
 	Nickname     string
 	Avatar       string
 	OpenID       string // 微信小程序 openid（微信登录用户）
+	Role         string // 角色：user 普通用户 / admin 管理员（空视为 user）
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -72,6 +74,7 @@ func (uc *UserUseCase) Register(ctx context.Context, phone, password, nickname s
 		Salt:         salt,
 		PasswordHash: utils.HashPassword(password, salt),
 		Nickname:     nickname,
+		Role:         auth.RoleUser,
 	}
 	if u.Nickname == "" {
 		u.Nickname = "骑客" + phone[len(phone)-4:]
@@ -122,6 +125,7 @@ func (uc *UserUseCase) WechatLogin(ctx context.Context, code string) (*User, err
 		ID:       idgen.Next(),
 		Nickname: "骑客" + suffix[len(suffix)-4:],
 		OpenID:   openID,
+		Role:     auth.RoleUser,
 	}
 	u.Phone = "wx_" + suffix
 	if err := uc.repo.Save(ctx, u); err != nil {

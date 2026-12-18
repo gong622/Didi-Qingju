@@ -17,7 +17,7 @@
       <text>暂无订单，去扫一辆车吧</text>
     </view>
 
-    <view class="order-item" wx:for="{{orders}}" wx:key="orderId">
+    <view class="order-item" wx:for="{{orders}}" wx:key="orderId" data-order-id="{{item.orderId}}" data-status="{{item.status}}" bindtap="onOrderTap">
       <view class="row">
         <text class="bike">{{item.bikeNo}}</text>
         <text class="status status-{{item.status}}">{{item.statusText}}</text>
@@ -36,13 +36,13 @@
             size="mini"
             data-order-id="{{item.orderId}}"
             data-payment-id="{{item.paymentId}}"
-            bindtap="onPayTap">立即支付</button>
+            catchtap="onPayTap">立即支付</button>
           <button
             wx:if="{{item.trackable}}"
             class="track-btn"
             size="mini"
             data-order-id="{{item.orderId}}"
-            bindtap="goTrack">轨迹</button>
+            catchtap="goTrack">轨迹</button>
         </view>
       </view>
     </view>

@@ -70,19 +70,25 @@ func main() {
 	}
 	defer cleanup()
 
-	// 服务间 gRPC 依赖：支付成功回调 order-service（地址为空时降级为仅记日志）
+	// 服务间 gRPC 依赖：支付成功按业务类型回调 order-service / activity-service（地址为空时降级为仅记日志）
 	ctx := context.Background()
-	var orderAddr string
+	var orderAddr, activityAddr string
 	if bc.Clients != nil {
 		orderAddr = bc.Clients.OrderAddr
+		activityAddr = bc.Clients.ActivityAddr
 	}
 	orderClient, orderCleanup, err := data.NewOrderClient(ctx, orderAddr)
 	if err != nil {
 		panic(err)
 	}
 	defer orderCleanup()
+	activityClient, activityCleanup, err := data.NewActivityClient(ctx, activityAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer activityCleanup()
 
-	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, logger)
+	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, activityClient, logger)
 	svc := service.NewPaymentService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

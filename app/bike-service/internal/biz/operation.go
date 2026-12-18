@@ -6,8 +6,10 @@ import (
 
 	"github.com/go-kratos/kratos/v2/log"
 
+	"qingju-bike/pkg/auth"
 	"qingju-bike/pkg/errors"
 	"qingju-bike/pkg/geo"
+	"qingju-bike/pkg/idgen"
 )
 
 // 围栏类型
@@ -45,6 +47,12 @@ type ParkPoint struct {
 type OperationRepo interface {
 	ListFences(ctx context.Context) ([]*OperationFence, error)
 	ListParkPoints(ctx context.Context) ([]*ParkPoint, error)
+	SaveFence(ctx context.Context, f *OperationFence) error
+	UpdateFence(ctx context.Context, f *OperationFence) error
+	DeleteFence(ctx context.Context, id int64) error
+	SaveParkPoint(ctx context.Context, p *ParkPoint) error
+	UpdateParkPoint(ctx context.Context, p *ParkPoint) error
+	DeleteParkPoint(ctx context.Context, id int64) error
 }
 
 // LocationCheck 位置校验结果
@@ -137,6 +145,130 @@ func (uc *OperationUseCase) ValidateLocation(ctx context.Context, lat, lng float
 		NearestName:  name,
 		NearestDistM: dist,
 	}, nil
+}
+
+// adminGuard 管理端操作鉴权：非 admin 直接拒绝
+func adminGuard(ctx context.Context) error {
+	if !auth.IsAdmin(ctx) {
+		return auth.PermissionDeniedErr()
+	}
+	return nil
+}
+
+// validateFence 围栏参数校验
+func validateFence(f *OperationFence) error {
+	if f.Name == "" {
+		return errors.BadRequest("fence name is required")
+	}
+	switch f.FenceType {
+	case FenceTypeCircle:
+		if f.CenterLat == 0 && f.CenterLng == 0 {
+			return errors.BadRequest("circle fence requires center")
+		}
+		if f.RadiusM <= 0 {
+			return errors.BadRequest("circle fence requires radius_m > 0")
+		}
+	case FenceTypeRect:
+		if f.MinLat >= f.MaxLat || f.MinLng >= f.MaxLng {
+			return errors.BadRequest("rect fence requires min < max corner")
+		}
+	default:
+		return errors.BadRequest("fence_type must be circle or rect")
+	}
+	return nil
+}
+
+// CreateFence 新建围栏（admin）
+func (uc *OperationUseCase) CreateFence(ctx context.Context, f *OperationFence) (*OperationFence, error) {
+	if err := adminGuard(ctx); err != nil {
+		return nil, err
+	}
+	if err := validateFence(f); err != nil {
+		return nil, err
+	}
+	f.ID = idgen.Next()
+	f.Status = 0 // 默认启用
+	if err := uc.repo.SaveFence(ctx, f); err != nil {
+		return nil, errors.Internal("save fence: %v", err)
+	}
+	return f, nil
+}
+
+// UpdateFence 更新围栏（admin）
+func (uc *OperationUseCase) UpdateFence(ctx context.Context, f *OperationFence) (*OperationFence, error) {
+	if err := adminGuard(ctx); err != nil {
+		return nil, err
+	}
+	if err := validateFence(f); err != nil {
+		return nil, err
+	}
+	if err := uc.repo.UpdateFence(ctx, f); err != nil {
+		return nil, errors.Internal("update fence: %v", err)
+	}
+	return f, nil
+}
+
+// DeleteFence 删除围栏（admin）
+func (uc *OperationUseCase) DeleteFence(ctx context.Context, id int64) error {
+	if err := adminGuard(ctx); err != nil {
+		return err
+	}
+	if err := uc.repo.DeleteFence(ctx, id); err != nil {
+		return errors.Internal("delete fence: %v", err)
+	}
+	return nil
+}
+
+// validateParkPoint 还车点参数校验
+func validateParkPoint(p *ParkPoint) error {
+	if p.Name == "" {
+		return errors.BadRequest("park point name is required")
+	}
+	if p.RadiusM <= 0 {
+		return errors.BadRequest("park point requires radius_m > 0")
+	}
+	return nil
+}
+
+// CreateParkPoint 新建还车点（admin）
+func (uc *OperationUseCase) CreateParkPoint(ctx context.Context, p *ParkPoint) (*ParkPoint, error) {
+	if err := adminGuard(ctx); err != nil {
+		return nil, err
+	}
+	if err := validateParkPoint(p); err != nil {
+		return nil, err
+	}
+	p.ID = idgen.Next()
+	p.Status = 0 // 默认启用
+	if err := uc.repo.SaveParkPoint(ctx, p); err != nil {
+		return nil, errors.Internal("save park point: %v", err)
+	}
+	return p, nil
+}
+
+// UpdateParkPoint 更新还车点（admin）
+func (uc *OperationUseCase) UpdateParkPoint(ctx context.Context, p *ParkPoint) (*ParkPoint, error) {
+	if err := adminGuard(ctx); err != nil {
+		return nil, err
+	}
+	if err := validateParkPoint(p); err != nil {
+		return nil, err
+	}
+	if err := uc.repo.UpdateParkPoint(ctx, p); err != nil {
+		return nil, errors.Internal("update park point: %v", err)
+	}
+	return p, nil
+}
+
+// DeleteParkPoint 删除还车点（admin）
+func (uc *OperationUseCase) DeleteParkPoint(ctx context.Context, id int64) error {
+	if err := adminGuard(ctx); err != nil {
+		return err
+	}
+	if err := uc.repo.DeleteParkPoint(ctx, id); err != nil {
+		return errors.Internal("delete park point: %v", err)
+	}
+	return nil
 }
 
 // fenceContains 单个围栏包含判定（按类型分派到 pkg/geo 现成算法）

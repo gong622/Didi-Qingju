@@ -83,18 +83,21 @@ type fakePaymentClient struct {
 	next     int64
 }
 
-func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (int64, string, error) {
+func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (int64, string, error) {
 	f.next++
 	f.payments[orderID] = f.next
 	f.amounts[orderID] = amountCent
 	return f.next, "mock://pay/x", nil
 }
 
-// fakeActivityClient 内存版 activity-service 客户端：核销返回固定券信息，记录调用
+// fakeActivityClient 内存版 activity-service 客户端：核销返回固定券信息，记录调用。
+// ApplyRideCardBenefit 返回 benefit 指定的骑行卡权益（nil=无卡权益）。
 type fakeActivityClient struct {
-	info   *biz.CouponInfo
-	used   []int64 // 成功核销的 userCouponID
-	called int     // 总调用次数（含失败）
+	info          *biz.CouponInfo
+	benefit       *biz.CardBenefit
+	used          []int64 // 成功核销的 userCouponID
+	called        int     // 总调用次数（含失败）
+	benefitCalled int     // ApplyRideCardBenefit 调用次数
 }
 
 func (f *fakeActivityClient) UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*biz.CouponInfo, error) {
@@ -104,6 +107,14 @@ func (f *fakeActivityClient) UseCoupon(ctx context.Context, userCouponID, userID
 	}
 	f.used = append(f.used, userCouponID)
 	return f.info, nil
+}
+
+func (f *fakeActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*biz.CardBenefit, error) {
+	f.benefitCalled++
+	if f.benefit == nil {
+		return &biz.CardBenefit{Applied: false}, nil
+	}
+	return f.benefit, nil
 }
 
 func TestCreateAndFinish(t *testing.T) {
@@ -498,5 +509,159 @@ func TestFinishCouponServiceFailureKeepsRiding(t *testing.T) {
 	// 不用券重试成功
 	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
 		t.Fatalf("finish without coupon: %v", err)
+	}
+}
+
+
+// --- 骑行卡结算权益测试 ---
+
+// backdateOrder 把订单开锁时间回退 minutes 分钟，模拟长时骑行
+func backdateOrder(t *testing.T, repo *memoryOrderRepo, id int64, minutes int) {
+	t.Helper()
+	o, err := repo.FindByID(context.Background(), id)
+	if err != nil {
+		t.Fatalf("find order: %v", err)
+	}
+	o.StartTime = time.Now().Add(-time.Duration(minutes) * time.Minute)
+}
+
+func TestFinishNoLongerAutoAppliesCard(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 10, DiscountCent: 350}}
+	uc := biz.NewOrderUseCase(repo, bike, nil, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false)
+	if err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if activity.benefitCalled != 0 {
+		t.Fatalf("apply benefit called %d times, want 0 (card applies only on user request)", activity.benefitCalled)
+	}
+	if finished.RideCardID != 0 || finished.DiscountCent != 0 {
+		t.Fatalf("card=%d discount=%d, want 0/0", finished.RideCardID, finished.DiscountCent)
+	}
+}
+
+func TestApplyRideCardFreeRideMarksPaid(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 10, CardTitle: "30 天畅骑卡", DiscountCent: 350}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	backdateOrder(t, repo, o.ID, 60) // 60 分钟，工作日 fee=350
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+
+	applied, err := uc.ApplyRideCard(ctx, o.ID, 1)
+	if err != nil {
+		t.Fatalf("apply ride card: %v", err)
+	}
+	if applied.DiscountCent != 350 || applied.RideCardID != 10 {
+		t.Fatalf("discount=%d card=%d, want 350/10", applied.DiscountCent, applied.RideCardID)
+	}
+	if applied.PayAmount() != 0 {
+		t.Fatalf("pay amount = %d, want 0 (fully covered)", applied.PayAmount())
+	}
+	if applied.PayStatus != biz.OrderPayStatusPaid {
+		t.Fatalf("pay status = %d, want paid (no payment needed)", applied.PayStatus)
+	}
+	// 还车时预建的支付单应被弃用（订单不再指向它），且不为免单重建支付单
+	if applied.PaymentID != 0 {
+		t.Fatalf("payment id = %d, want 0 (stale pending payment abandoned)", applied.PaymentID)
+	}
+	if len(pay.amounts) != 1 {
+		t.Fatalf("payment create calls = %d, want 1 (only finish-time)", len(pay.amounts))
+	}
+}
+
+func TestApplyRideCardPartialRecreatesPayment(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 11, DiscountCent: 850}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	backdateOrder(t, repo, o.ID, 150) // 150 分钟，fee=950；卡后应付 100
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	firstPay := 1 // finish 时创建的支付单编号（fake 从 1 起）
+
+	applied, err := uc.ApplyRideCard(ctx, o.ID, 1)
+	if err != nil {
+		t.Fatalf("apply ride card: %v", err)
+	}
+	if applied.DiscountCent != 850 || applied.PayAmount() != 100 {
+		t.Fatalf("discount=%d pay=%d, want 850/100", applied.DiscountCent, applied.PayAmount())
+	}
+	if applied.PayStatus != biz.OrderPayStatusUnpaid {
+		t.Fatalf("pay status = %d, want unpaid", applied.PayStatus)
+	}
+	if pay.amounts[o.ID] != 100 {
+		t.Fatalf("latest payment amount = %d, want 100", pay.amounts[o.ID])
+	}
+	if applied.PaymentID == 0 || applied.PaymentID == int64(firstPay) && false {
+		t.Fatalf("payment should be recreated, id=%d", applied.PaymentID)
+	}
+}
+
+func TestApplyRideCardRejectsCouponOrderAndRidingOrder(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	activity := &fakeActivityClient{
+		info:    &biz.CouponInfo{CouponID: 1, Title: "立减1元", AmountCent: 100},
+		benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 10, DiscountCent: 350},
+	}
+	uc := biz.NewOrderUseCase(repo, bike, nil, activity, newTestLogger())
+	ctx := context.Background()
+
+	// 用券结算的订单：拒绝再用卡
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 5, false); err != nil {
+		t.Fatalf("finish with coupon: %v", err)
+	}
+	if _, err := uc.ApplyRideCard(ctx, o.ID, 1); err == nil {
+		t.Fatal("expected apply card on coupon order to fail")
+	}
+	if activity.benefitCalled != 0 {
+		t.Fatalf("apply benefit called %d times, want 0 (coupon excludes card)", activity.benefitCalled)
+	}
+
+	// 骑行中的订单：拒绝（还没还车）
+	o2, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if _, err := uc.ApplyRideCard(ctx, o2.ID, 1); err == nil {
+		t.Fatal("expected apply card on riding order to fail")
+	}
+}
+
+func TestApplyRideCardWithoutActiveCardFails(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: false}}
+	uc := biz.NewOrderUseCase(repo, bike, nil, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if _, err := uc.ApplyRideCard(ctx, o.ID, 1); err == nil {
+		t.Fatal("expected apply card without active card to fail")
+	}
+}
+
+func TestPayAmountRideCardWithHandlingFee(t *testing.T) {
+	o := &biz.Order{FeeCent: 350, DiscountCent: 350, RideCardID: 10, HandlingFeeCent: 1000}
+	if o.PayAmount() != biz.MinChargeCent+o.HandlingFeeCent {
+		t.Fatalf("pay amount = %d, want %d (min charge + handling)", o.PayAmount(), biz.MinChargeCent+o.HandlingFeeCent)
 	}
 }

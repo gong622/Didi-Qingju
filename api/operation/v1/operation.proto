@@ -56,6 +56,7 @@ message CreateWorkOrderRequest {
 message ListWorkOrdersRequest {
   int32 status = 1;            // -1 表示全部
   common.v1.PageRequest page = 2;
+  int64 reporter_id = 3;       // >0 时仅返回该上报人的工单
 }
 
 message ListWorkOrdersReply {

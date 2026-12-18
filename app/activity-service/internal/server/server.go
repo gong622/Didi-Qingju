@@ -66,7 +66,8 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	}
 	skip := func(ctx context.Context, operation string) bool {
 		switch operation {
-		case "/activity.v1.ActivityService/ListCoupons":
+		case "/activity.v1.ActivityService/ListCoupons",
+			"/activity.v1.ActivityService/ListRideCardProducts":
 			return true
 		default:
 			return false

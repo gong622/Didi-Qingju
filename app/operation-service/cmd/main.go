@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -69,7 +70,16 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewWorkOrderUseCase(data.NewWorkOrderRepo(dataLayer), logger)
+	ctx := context.Background()
+	bikeClient, cleanupBike, err := data.NewBikeStatusClient(ctx, bc.Clients.GetBikeAddr())
+	if err != nil {
+		panic(err)
+	}
+	if cleanupBike != nil {
+		defer cleanupBike()
+	}
+
+	useCase := biz.NewWorkOrderUseCase(data.NewWorkOrderRepo(dataLayer), bikeClient, logger)
 	svc := service.NewOperationService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

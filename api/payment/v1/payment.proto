@@ -52,6 +52,7 @@ message Payment {
   string transaction_id = 7; // 渠道流水号
   int64 created_at = 8;
   int64 paid_at = 9;
+  string biz_type = 10;   // 业务类型：order=骑行订单 ride_card=购卡支付（空按 order 兼容）
 }
 
 message CreatePaymentRequest {
@@ -59,6 +60,7 @@ message CreatePaymentRequest {
   int64 user_id = 2;
   string channel = 3;
   int64 amount_cent = 4;
+  string biz_type = 5;    // 业务类型，决定支付成功后的回调目标（空=order）
 }
 
 message CreatePaymentReply {

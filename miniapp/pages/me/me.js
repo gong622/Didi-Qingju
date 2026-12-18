@@ -190,6 +190,11 @@ Page({
     wx.navigateTo({ url: '/pages/coupon/coupon' })
   },
 
+  goRideCard() {
+    // 骑行卡是 tabBar 页面，须用 switchTab
+    wx.switchTab({ url: '/pages/ride-card/ride-card' })
+  },
+
   goReport() {
     wx.navigateTo({ url: '/pages/report/report' })
   },

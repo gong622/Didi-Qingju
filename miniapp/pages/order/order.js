@@ -90,7 +90,7 @@ Page({
     }
   },
 
-  // 待支付订单：模拟渠道支付确认（对应真实微信支付拉起+回调）
+  // 待支付订单：模拟渠道支付确认（对应真实微信支付拉起+回调），成功后进结算页
   onPayTap(e) {
     const { orderId, paymentId } = e.currentTarget.dataset
     if (!paymentId) {
@@ -101,13 +101,18 @@ Page({
     api.payment.mockConfirm(paymentId).then(() => {
       wx.hideLoading()
       wx.showToast({ title: '支付成功', icon: 'success' })
-      this.reloadOrders()
-      if (wx.getStorageSync('ridingOrderId') == orderId) {
-        this.onShow()
-      }
+      setTimeout(() => wx.redirectTo({ url: '/pages/settle/settle?order_id=' + orderId }), 600)
     }).catch(() => {
       wx.hideLoading()
     })
+  },
+
+  // 点订单项：已完成订单查看结算页（骑行中订单走顶部骑行卡片入口）
+  onOrderTap(e) {
+    const { orderId, status } = e.currentTarget.dataset
+    if (status === 1) {
+      wx.navigateTo({ url: '/pages/settle/settle?order_id=' + orderId })
+    }
   },
 
   // 查看订单骑行轨迹

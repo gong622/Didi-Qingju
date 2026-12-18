@@ -95,6 +95,10 @@ func main() {
 	defer activityCleanup()
 
 	useCase := biz.NewOrderUseCase(data.NewOrderRepo(dataLayer), bikeClient, paymentClient, activityClient, logger)
+	useCase.AttachSettings(data.NewSettingsRepo(dataLayer))
+	if err := useCase.InitSettings(ctx); err != nil {
+		panic(err)
+	}
 	svc := service.NewOrderService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

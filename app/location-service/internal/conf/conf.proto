@@ -10,6 +10,21 @@ message Bootstrap {
   Data data = 2;
   Auth auth = 3;
   Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写）
+  Kafka kafka = 5;     // 轨迹削峰 Kafka（弱依赖，未启用自动降级进程内批处理）
+  Batch batch = 6;     // 轨迹批量写入参数
+}
+
+// Kafka 轨迹削峰配置
+message Kafka {
+  bool enable = 1;             // false 时 Upload 直连进程内 batcher
+  repeated string brokers = 2;
+}
+
+// Batch 轨迹批量写入参数
+message Batch {
+  int32 buffer_size = 1;       // 缓冲通道容量，默认 4096
+  int32 flush_size = 2;        // 攒够 N 点立即刷盘，默认 100
+  int32 flush_interval_ms = 3; // 定时刷盘间隔，默认 500ms
 }
 
 // Clients 服务间 gRPC 依赖地址

@@ -39,23 +39,29 @@ type WorkOrder struct {
 	UpdatedAt   time.Time
 }
 
+// BikeStatusClient 车辆状态联动客户端（main 装配；nil 表示未启用依赖，自动跳过联动）
+type BikeStatusClient interface {
+	ReportBikeStatus(ctx context.Context, bikeNo string, status int32) error
+}
+
 // WorkOrderRepo 数据访问接口
 type WorkOrderRepo interface {
 	Save(ctx context.Context, w *WorkOrder) error
 	FindByID(ctx context.Context, id int64) (*WorkOrder, error)
 	Update(ctx context.Context, w *WorkOrder) error
-	List(ctx context.Context, status int32, offset, limit int) ([]*WorkOrder, int64, error)
+	List(ctx context.Context, status int32, reporterID int64, offset, limit int) ([]*WorkOrder, int64, error)
 }
 
 // WorkOrderUseCase 运维用例
 type WorkOrderUseCase struct {
 	repo WorkOrderRepo
+	bike BikeStatusClient
 	log  *log.Helper
 }
 
 // NewWorkOrderUseCase 构造用例
-func NewWorkOrderUseCase(repo WorkOrderRepo, logger log.Logger) *WorkOrderUseCase {
-	return &WorkOrderUseCase{repo: repo, log: log.NewHelper(log.With(logger, "module", "biz/operation"))}
+func NewWorkOrderUseCase(repo WorkOrderRepo, bike BikeStatusClient, logger log.Logger) *WorkOrderUseCase {
+	return &WorkOrderUseCase{repo: repo, bike: bike, log: log.NewHelper(log.With(logger, "module", "biz/operation"))}
 }
 
 // Create 创建工单
@@ -75,11 +81,27 @@ func (uc *WorkOrderUseCase) Create(ctx context.Context, bikeNo string, typ int32
 		return nil, errors.Internal("save work order: %v", err)
 	}
 	uc.log.WithContext(ctx).Infof("work order created, id=%d bike=%s type=%d", w.ID, bikeNo, typ)
+	uc.syncBikeStatus(ctx, w, bikeStatusForCreated(typ))
 	return w, nil
 }
 
-// Update 更新工单状态（接单/完成）
+// syncBikeStatus 工单状态联动车辆（失败仅记日志，不阻断工单流程）
+func (uc *WorkOrderUseCase) syncBikeStatus(ctx context.Context, w *WorkOrder, status int32) {
+	if status < 0 || uc.bike == nil {
+		return
+	}
+	if err := uc.bike.ReportBikeStatus(ctx, w.BikeNo, status); err != nil {
+		uc.log.WithContext(ctx).Warnf("sync bike %s status=%d for work order %d: %v", w.BikeNo, status, w.ID, err)
+	}
+}
+
+// Update 更新工单状态（接单/完成/关闭）。status 必须为合法工单状态值。
+// 故障维修工单到达终态（done/closed）时恢复车辆为可骑行：done=修复完成；
+// closed（误报/无效工单）保守恢复 idle，车辆可再次被报修置故障。
 func (uc *WorkOrderUseCase) Update(ctx context.Context, id int64, status int32, handlerID int64, description string) (*WorkOrder, error) {
+	if status < WorkOrderStatusPending || status > WorkOrderStatusClosed {
+		return nil, errors.BadRequest("invalid work order status: %d", status)
+	}
 	w, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.NotFound("work order %d", id)
@@ -95,16 +117,33 @@ func (uc *WorkOrderUseCase) Update(ctx context.Context, id int64, status int32, 
 	if err := uc.repo.Update(ctx, w); err != nil {
 		return nil, errors.Internal("update work order: %v", err)
 	}
+	if (status == WorkOrderStatusDone || status == WorkOrderStatusClosed) && w.Type == WorkOrderTypeRepair {
+		uc.syncBikeStatus(ctx, w, bikeStatusIdle)
+	}
 	return w, nil
 }
 
-// List 工单列表（status < 0 表示全部）
-func (uc *WorkOrderUseCase) List(ctx context.Context, status int32, pageNum, pageSize int) ([]*WorkOrder, int64, error) {
+// List 工单列表（status < 0 表示全部；reporterID > 0 时按上报人过滤）
+func (uc *WorkOrderUseCase) List(ctx context.Context, status int32, reporterID int64, pageNum, pageSize int) ([]*WorkOrder, int64, error) {
 	if pageNum <= 0 {
 		pageNum = 1
 	}
 	if pageSize <= 0 {
 		pageSize = 20
 	}
-	return uc.repo.List(ctx, status, (pageNum-1)*pageSize, pageSize)
+	return uc.repo.List(ctx, status, reporterID, (pageNum-1)*pageSize, pageSize)
+}
+
+// 车辆状态联动值（对齐 bike-service biz 常量：0=可骑行 2=故障）
+const (
+	bikeStatusIdle  int32 = 0
+	bikeStatusFault int32 = 2
+)
+
+// bikeStatusForCreated 工单创建时的车辆联动状态；-1 表示不联动
+func bikeStatusForCreated(typ int32) int32 {
+	if typ == WorkOrderTypeRepair {
+		return bikeStatusFault
+	}
+	return -1
 }

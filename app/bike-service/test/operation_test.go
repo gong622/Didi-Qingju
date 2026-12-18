@@ -8,6 +8,7 @@ import (
 	"github.com/go-kratos/kratos/v2/log"
 
 	"qingju-bike/app/bike-service/internal/biz"
+	"qingju-bike/pkg/auth"
 )
 
 // memoryOperationRepo 内存版运营配置仓储
@@ -22,6 +23,56 @@ func (m *memoryOperationRepo) ListFences(ctx context.Context) ([]*biz.OperationF
 
 func (m *memoryOperationRepo) ListParkPoints(ctx context.Context) ([]*biz.ParkPoint, error) {
 	return m.points, nil
+}
+
+func (m *memoryOperationRepo) SaveFence(ctx context.Context, f *biz.OperationFence) error {
+	m.fences = append(m.fences, f)
+	return nil
+}
+
+func (m *memoryOperationRepo) UpdateFence(ctx context.Context, f *biz.OperationFence) error {
+	for i, e := range m.fences {
+		if e.ID == f.ID {
+			m.fences[i] = f
+		}
+	}
+	return nil
+}
+
+func (m *memoryOperationRepo) DeleteFence(ctx context.Context, id int64) error {
+	out := m.fences[:0]
+	for _, e := range m.fences {
+		if e.ID != id {
+			out = append(out, e)
+		}
+	}
+	m.fences = out
+	return nil
+}
+
+func (m *memoryOperationRepo) SaveParkPoint(ctx context.Context, p *biz.ParkPoint) error {
+	m.points = append(m.points, p)
+	return nil
+}
+
+func (m *memoryOperationRepo) UpdateParkPoint(ctx context.Context, p *biz.ParkPoint) error {
+	for i, e := range m.points {
+		if e.ID == p.ID {
+			m.points[i] = p
+		}
+	}
+	return nil
+}
+
+func (m *memoryOperationRepo) DeleteParkPoint(ctx context.Context, id int64) error {
+	out := m.points[:0]
+	for _, e := range m.points {
+		if e.ID != id {
+			out = append(out, e)
+		}
+	}
+	m.points = out
+	return nil
 }
 
 // testFences 与 seed.go 演示数据同构的围栏/还车点
@@ -113,3 +164,103 @@ func TestValidateLocation(t *testing.T) {
 type nopLogger struct{}
 
 func (nopLogger) Log(log.Level, ...interface{}) error { return nil }
+
+func adminCtx() context.Context {
+	return auth.WithRole(context.Background(), auth.RoleAdmin)
+}
+
+func TestFenceCRUDAndDisabledFiltering(t *testing.T) {
+	repo := &memoryOperationRepo{fences: testFences(), points: testPoints()}
+	uc := biz.NewOperationUseCase(repo, nopLogger{})
+
+	// 非管理员拒绝
+	if _, err := uc.CreateFence(context.Background(), &biz.OperationFence{
+		Name: "新围栏", FenceType: biz.FenceTypeCircle, CenterLat: 34.78, CenterLng: 113.68, RadiusM: 500,
+	}); err == nil {
+		t.Fatal("non-admin create fence should be denied")
+	}
+
+	// admin 新建围栏 → C 端列表可见
+	f, err := uc.CreateFence(adminCtx(), &biz.OperationFence{
+		Name: "新围栏", FenceType: biz.FenceTypeCircle, CenterLat: 34.78, CenterLng: 113.68, RadiusM: 500,
+	})
+	if err != nil {
+		t.Fatalf("create fence: %v", err)
+	}
+	if f.ID == 0 || f.Status != 0 {
+		t.Fatalf("unexpected created fence: %+v", f)
+	}
+
+	// 参数校验：circle 缺半径
+	if _, err := uc.CreateFence(adminCtx(), &biz.OperationFence{
+		Name: "坏围栏", FenceType: biz.FenceTypeCircle, CenterLat: 34.78, CenterLng: 113.68,
+	}); err == nil {
+		t.Fatal("circle fence without radius should be rejected")
+	}
+	// 参数校验：rect min >= max
+	if _, err := uc.CreateFence(adminCtx(), &biz.OperationFence{
+		Name: "坏围栏", FenceType: biz.FenceTypeRect, MinLat: 34.79, MinLng: 113.68, MaxLat: 34.78, MaxLng: 113.69,
+	}); err == nil {
+		t.Fatal("rect fence with min >= max should be rejected")
+	}
+
+	// 停用后 C 端列表不再返回
+	f.Status = 1
+	if _, err := uc.UpdateFence(adminCtx(), f); err != nil {
+		t.Fatalf("update fence: %v", err)
+	}
+	list, _ := uc.ListFences(context.Background())
+	for _, e := range list {
+		if e.ID == f.ID {
+			t.Fatal("disabled fence should be filtered from C-end list")
+		}
+	}
+
+	// 删除
+	if err := uc.DeleteFence(adminCtx(), f.ID); err != nil {
+		t.Fatalf("delete fence: %v", err)
+	}
+}
+
+func TestParkPointCRUDAndDisabledFiltering(t *testing.T) {
+	repo := &memoryOperationRepo{fences: testFences(), points: testPoints()}
+	uc := biz.NewOperationUseCase(repo, nopLogger{})
+
+	p, err := uc.CreateParkPoint(adminCtx(), &biz.ParkPoint{Name: "新P点", Latitude: 34.79, Longitude: 113.69, RadiusM: 50})
+	if err != nil {
+		t.Fatalf("create park point: %v", err)
+	}
+	if p.ID == 0 || p.Status != 0 {
+		t.Fatalf("unexpected created park point: %+v", p)
+	}
+	// 缺半径拒绝
+	if _, err := uc.CreateParkPoint(adminCtx(), &biz.ParkPoint{Name: "坏P点", Latitude: 34.79, Longitude: 113.69}); err == nil {
+		t.Fatal("park point without radius should be rejected")
+	}
+
+	p.Status = 1
+	if _, err := uc.UpdateParkPoint(adminCtx(), p); err != nil {
+		t.Fatalf("update park point: %v", err)
+	}
+	list, _ := uc.ListParkPoints(context.Background())
+	for _, e := range list {
+		if e.ID == p.ID {
+			t.Fatal("disabled park point should be filtered from C-end list")
+		}
+	}
+
+	if err := uc.DeleteParkPoint(adminCtx(), p.ID); err != nil {
+		t.Fatalf("delete park point: %v", err)
+	}
+}
+
+func TestListBikesAdminOnly(t *testing.T) {
+	repo := &memoryBikeRepo{bikes: map[string]*biz.Bike{}}
+	uc := biz.NewBikeUseCase(repo, nopLogger{})
+	if _, _, err := uc.ListBikes(context.Background(), 1, 20); err == nil {
+		t.Fatal("non-admin list bikes should be denied")
+	}
+	if _, _, err := uc.ListBikes(adminCtx(), 1, 20); err != nil {
+		t.Fatalf("admin list bikes: %v", err)
+	}
+}

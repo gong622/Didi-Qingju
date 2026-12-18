@@ -40,6 +40,9 @@
     <view class="menu-item" bindtap="goCoupons">
       <text>我的优惠券</text><text class="arrow">›</text>
     </view>
+    <view class="menu-item" bindtap="goRideCard">
+      <text>我的骑行卡</text><text class="arrow">›</text>
+    </view>
     <view class="menu-item" bindtap="goReport">
       <text>故障上报</text><text class="arrow">›</text>
     </view>

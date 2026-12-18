@@ -87,11 +87,12 @@ type grpcPaymentClient struct {
 	client paymentv1.PaymentServiceClient
 }
 
-func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (int64, string, error) {
+func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (int64, string, error) {
 	reply, err := c.client.CreatePayment(ctx, &paymentv1.CreatePaymentRequest{
 		OrderId:    orderID,
 		UserId:     userID,
 		Channel:    channel,
+		BizType:    bizType,
 		AmountCent: amountCent,
 	})
 	if err != nil {
@@ -130,5 +131,24 @@ func (c *grpcActivityClient) UseCoupon(ctx context.Context, userCouponID, userID
 		Title:         reply.Coupon.Title,
 		AmountCent:    reply.Coupon.AmountCent,
 		ThresholdCent: reply.Coupon.ThresholdCent,
+	}, nil
+}
+
+func (c *grpcActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*biz.CardBenefit, error) {
+	reply, err := c.client.ApplyRideCardBenefit(ctx, &activityv1.ApplyRideCardBenefitRequest{
+		UserId:      userID,
+		OrderId:     orderID,
+		Minutes:     minutes,
+		FeeCent:     feeCent,
+		FeeFreeCent: feeFreeCent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &biz.CardBenefit{
+		Applied:        reply.Applied,
+		UserRideCardID: reply.UserRideCardId,
+		CardTitle:      reply.CardTitle,
+		DiscountCent:   reply.DiscountCent,
 	}, nil
 }

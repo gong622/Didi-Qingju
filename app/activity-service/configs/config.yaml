@@ -24,3 +24,6 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+clients:
+  payment_addr: "127.0.0.1:9103" # payment-service gRPC（为空则购卡不可用）

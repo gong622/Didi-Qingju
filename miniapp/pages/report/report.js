@@ -58,13 +58,12 @@ Page({
     })
   },
 
-  // 工单列表无上报人过滤参数，取第一页后按 reporter_id 前端筛选
+  // 服务端按 reporter_id 过滤（配合 operation-service 列表过滤参数）
   loadReports() {
     const userId = wx.getStorageSync('userId')
     if (!userId) return
-    api.operation.listWorkOrders(-1, 1).then((res) => {
+    api.operation.listWorkOrders(-1, 1, userId).then((res) => {
       const mine = (res.orders || [])
-        .filter((o) => o.reporter_id === userId)
         .slice(0, 20)
         .map((o) => ({
           workOrderId: o.work_order_id,

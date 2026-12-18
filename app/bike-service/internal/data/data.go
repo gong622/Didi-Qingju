@@ -153,6 +153,25 @@ func (r *bikeRepository) UpdateStatus(ctx context.Context, bikeNo string, status
 		Updates(updates).Error
 }
 
+func (r *bikeRepository) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
+	var total int64
+	if err := r.data.db.WithContext(ctx).Model(&BikePO{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var pos []BikePO
+	if err := r.data.db.WithContext(ctx).
+		Order("bike_no ASC").
+		Offset(offset).Limit(limit).
+		Find(&pos).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]*biz.Bike, 0, len(pos))
+	for i := range pos {
+		out = append(out, toBike(&pos[i]))
+	}
+	return out, total, nil
+}
+
 func (r *bikeRepository) GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error {
 	if r.data.redis == nil {
 		return nil

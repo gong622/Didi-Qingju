@@ -19,6 +19,12 @@ data:
     password: ""
     db: 1
     pool_size: 10
+  mqtt:
+    addr: "127.0.0.1:11883"
+    username: ""
+    password: ""
+    client_id: "qingju-bike-service"
+    topic: "bike/lock/+/status"
 
 auth:
   secret: "qingju-user-secret-change-me"  # 与 user-service 保持一致，同一套 token 全仓通用

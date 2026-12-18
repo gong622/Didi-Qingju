@@ -61,8 +61,12 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&CouponPO{}, &UserCouponPO{}); err != nil {
-		return nil, func() {}, fmt.Errorf("auto migrate coupons: %w", err)
+	if err := db.AutoMigrate(&CouponPO{}, &UserCouponPO{},
+		&RideCardProductPO{}, &CardOrderPO{}, &UserRideCardPO{}); err != nil {
+		return nil, func() {}, fmt.Errorf("auto migrate activity tables: %w", err)
+	}
+	if err := seedRideCardProducts(db); err != nil {
+		return nil, func() {}, fmt.Errorf("seed ride card products: %w", err)
 	}
 	cleanup := func() {
 		if sqlDB, err := db.DB(); err == nil {

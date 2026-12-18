@@ -57,4 +57,5 @@ message LoginReply {
   int64 user_id = 2;
   string nickname = 3;
   int64 expires_at = 4; // 过期时间（Unix 秒）
+  string role = 5;      // 角色：user 普通用户 / admin 管理员
 }

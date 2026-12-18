@@ -20,6 +20,20 @@ const (
 	PayStatusRefunded int32 = 3 // 已退款
 )
 
+// 支付业务类型（决定支付成功后的回调目标；空按 order 兼容历史调用）
+const (
+	BizTypeOrder    = "order"     // 骑行订单支付：回调 order-service ConfirmOrderPaid
+	BizTypeRideCard = "ride_card" // 购卡支付：回调 activity-service ConfirmCardPaid
+)
+
+// normalizeBizType 业务类型规范化（空串兼容旧调用方）
+func normalizeBizType(t string) string {
+	if t == "" {
+		return BizTypeOrder
+	}
+	return t
+}
+
 // Payment 支付单领域实体
 type Payment struct {
 	ID            int64
@@ -29,6 +43,7 @@ type Payment struct {
 	AmountCent    int64
 	Status        int32
 	TransactionID string
+	BizType       string // order / ride_card
 	CreatedAt     time.Time
 	PaidAt        time.Time
 }
@@ -45,25 +60,33 @@ type OrderClient interface {
 	ConfirmOrderPaid(ctx context.Context, orderID, paymentID int64) error
 }
 
+// ActivityClient activity-service gRPC 客户端接口（购卡支付成功后激活骑行卡；nil 表示未配置、跳过回调）
+type ActivityClient interface {
+	ConfirmCardPaid(ctx context.Context, cardOrderID, paymentID int64) error
+}
+
 // PaymentUseCase 支付用例
 type PaymentUseCase struct {
-	repo  PaymentRepo
-	order OrderClient // 可为 nil（弱依赖）
-	log   *log.Helper
+	repo     PaymentRepo
+	order    OrderClient    // 可为 nil（弱依赖）
+	activity ActivityClient // 可为 nil（弱依赖）
+	log      *log.Helper
 }
 
 // NewPaymentUseCase 构造用例
-func NewPaymentUseCase(repo PaymentRepo, order OrderClient, logger log.Logger) *PaymentUseCase {
+func NewPaymentUseCase(repo PaymentRepo, order OrderClient, activity ActivityClient, logger log.Logger) *PaymentUseCase {
 	return &PaymentUseCase{
-		repo:  repo,
-		order: order,
-		log:   log.NewHelper(log.With(logger, "module", "biz/payment")),
+		repo:     repo,
+		order:    order,
+		activity: activity,
+		log:      log.NewHelper(log.With(logger, "module", "biz/payment")),
 	}
 }
 
 // Create 创建支付单，返回支付参数（渠道拉起参数）。
 // 两段式模拟支付：所有渠道建单均为「待支付」，mock 渠道经 MockConfirm 触发渠道回调置为成功。
-func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (*Payment, string, error) {
+// bizType 决定支付成功后的回调目标（order=骑行订单 / ride_card=购卡；空按 order 兼容）。
+func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (*Payment, string, error) {
 	if orderID <= 0 || userID <= 0 {
 		return nil, "", errors.BadRequest("order_id and user_id are required")
 	}
@@ -80,6 +103,7 @@ func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, cha
 		Channel:    channel,
 		AmountCent: amountCent,
 		Status:     PayStatusPending,
+		BizType:    normalizeBizType(bizType),
 	}
 	if err := uc.repo.Save(ctx, p); err != nil {
 		return nil, "", errors.Internal("save payment: %v", err)
@@ -111,12 +135,25 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 	if err := uc.repo.Update(ctx, p); err != nil {
 		return nil, errors.Internal("confirm mock payment: %v", err)
 	}
-	// 回调订单服务回写支付状态（弱依赖：失败仅记日志，订单侧可经查询对账）
-	if uc.order != nil {
-		if err := uc.order.ConfirmOrderPaid(ctx, p.OrderID, p.ID); err != nil {
-			uc.log.WithContext(ctx).Errorf("grpc confirm order %d paid (payment %d): %v", p.OrderID, p.ID, err)
+	// 按业务类型路由支付成功回调（弱依赖：失败仅记日志，业务侧可经查询对账补偿）
+	switch p.BizType {
+	case BizTypeRideCard:
+		if uc.activity != nil {
+			if err := uc.activity.ConfirmCardPaid(ctx, p.OrderID, p.ID); err != nil {
+				uc.log.WithContext(ctx).Errorf("grpc confirm card order %d paid (payment %d): %v", p.OrderID, p.ID, err)
+			} else {
+				uc.log.WithContext(ctx).Infof("card order %d confirmed paid via payment %d", p.OrderID, p.ID)
+			}
 		} else {
-			uc.log.WithContext(ctx).Infof("order %d confirmed paid via payment %d", p.OrderID, p.ID)
+			uc.log.WithContext(ctx).Errorf("activity client not configured, card order %d (payment %d) paid but not activated", p.OrderID, p.ID)
+		}
+	default: // BizTypeOrder 及历史空值
+		if uc.order != nil {
+			if err := uc.order.ConfirmOrderPaid(ctx, p.OrderID, p.ID); err != nil {
+				uc.log.WithContext(ctx).Errorf("grpc confirm order %d paid (payment %d): %v", p.OrderID, p.ID, err)
+			} else {
+				uc.log.WithContext(ctx).Infof("order %d confirmed paid via payment %d", p.OrderID, p.ID)
+			}
 		}
 	}
 	uc.log.WithContext(ctx).Infof("payment %d paid via mock confirm, amount=%d", p.ID, p.AmountCent)

@@ -7,6 +7,7 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/operation/v1"
 	"qingju-bike/app/operation-service/internal/biz"
+	pkgauth "qingju-bike/pkg/auth"
 )
 
 // OperationService 运维服务实现
@@ -55,7 +56,7 @@ func (s *OperationService) ListWorkOrders(ctx context.Context, req *v1.ListWorkO
 			pageSize = req.Page.PageSize
 		}
 	}
-	orders, total, err := s.uc.List(ctx, req.Status, int(pageNum), int(pageSize))
+	orders, total, err := s.uc.List(ctx, req.Status, req.ReporterId, int(pageNum), int(pageSize))
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +74,11 @@ func (s *OperationService) ListWorkOrders(ctx context.Context, req *v1.ListWorkO
 	}, nil
 }
 
-// UpdateWorkOrder 更新工单
+// UpdateWorkOrder 更新工单（接单/完成/关闭，运维操作，仅 admin）
 func (s *OperationService) UpdateWorkOrder(ctx context.Context, req *v1.UpdateWorkOrderRequest) (*v1.WorkOrder, error) {
+	if !pkgauth.IsAdmin(ctx) {
+		return nil, pkgauth.PermissionDeniedErr()
+	}
 	w, err := s.uc.Update(ctx, req.WorkOrderId, req.Status, req.HandlerId, req.Description)
 	if err != nil {
 		return nil, err

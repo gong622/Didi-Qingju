@@ -1,20 +1,25 @@
+// 首页：全屏地图 + 状态机驱动的主按钮 / 决策卡抽屉
+// 首页只回答三件事：附近能不能骑、能在哪还、扫码前费用规则是什么
 const api = require('../../services/api')
 const ride = require('../../services/ride')
+const pricing = require('../../services/pricing')
+const geo = require('../../services/geo')
+const env = require('../../config/env')
 
-// 演示中心：郑州高林居茶艺餐厅（政七街 21-1 号，gcj02）
-const DEFAULT_CENTER = { latitude: 34.786949, longitude: 113.687119 }
+const { isCoord, distanceM } = geo
 
-// 坐标合法性校验（过滤后端缺失/异常数据，避免 LatLng(NaN, NaN) 渲染层报错）
-function isCoord(lat, lng) {
-  return typeof lat === 'number' && typeof lng === 'number' &&
-    isFinite(lat) && isFinite(lng) &&
-    Math.abs(lat) <= 90 && Math.abs(lng) <= 180
-}
+// marker id 分段：可用车 10000+，还车点 P 20000+（聚合簇 id 由 SDK 生成，互不冲突）
+const BIKE_ID_BASE = 10000
+const PARK_ID_BASE = 20000
 
-// 骑行必读强制阅读时长（秒）
+// 步行速度估算（米/分钟）
+const WALK_SPEED_M_PER_MIN = 80
+// regionchange 节流（毫秒）
+const REGION_THROTTLE_MS = 300
+// 首次骑行必读强制阅读时长（秒）
 const GUIDE_READ_SECONDS = 5
 
-// 骑行必读规则内容（弹窗展示）
+// 骑行必读规则内容（首次进入弹层 + 扫码前确认页兜底入口）
 const GUIDE_SECTIONS = [
   { title: '一、准入资格', text: '人力共享单车需满 12 周岁，共享电单车需满 16 周岁，账号仅限本人实名使用，禁止转借、给未成年人开锁。严禁酒后、服药意识不清或身体不适骑行，一人一车，禁止载人。' },
   { title: '二、取车及上车检查', text: '选用合规完好车辆，勿在禁运营区开锁。开锁后检查刹车、车把、轮胎等部件，电单车查看电量、灯光，故障车辆立即上报停用。调至合适座椅高度，骑电单车务必佩戴头盔，留意服务区与计费规则，规避调度费。' },
@@ -25,43 +30,52 @@ const GUIDE_SECTIONS = [
   { title: '七、文明约定', text: '爱护公共车辆，礼让行人，发现坏车、乱停车可平台上报，遵守本地城市管理相关规定。' }
 ]
 
-// 计价规则弹窗内容（2026-12 调价基准；标注「已实现」为本版本后端实际生效部分）
-const PRICE_SECTIONS = [
-  { title: '计费基准', text: '开锁时刻规则生效，中途调价不影响当前订单；时长向上取整到计费周期。（已实现）' },
-  { title: '1. 人力单车基础费（已实现）', text: '工作日：1.5 元含 30 分钟，超后每 15 分钟 1 元；单次基础封顶 15 元。\n周末/法定节假日：1.8 元含 30 分钟，超后每 15 分钟 1 元；单次基础封顶 18 元。\n结算后不足 0.5 元按 0.5 元计（最低收费）。' },
-  { title: '2. 电单车基础费（暂未上线）', text: '工作日：2.5 元含 20 分钟，超后每 10 分钟 1.2 元；封顶 25 元。\n周末/节假日：2.8 元含 20 分钟，超后每 10 分钟 1.2 元；封顶 28 元。' },
-  { title: '3. 附加服务费（暂未上线，卡券不抵扣）', text: '运营区外还车调度费：10 元（远郊最高 20 元）。\n禁停区违停：5 元，多次违停梯度上浮。\n合规定点停放：可减 1 元（不超过本次基础费）。\n车损、丢失：单独核算赔偿。' },
-  { title: '4. 临时停车（暂未上线）', text: '普通锁车暂存：持续计时。\n免费暂停：最多 2 次，单次≤5 分钟，超时继续计费。' },
-  { title: '5. 卡券抵扣（只抵扣基础骑行费）', text: '优先级：优惠券 → 次卡 → 畅骑月/季卡。\n月卡：合规骑行免基础费，每日限次，附加费自付。\n次卡：抵扣单次基础费，超时时长费正常收。\n同类优惠券不可叠加。（当前已支持优惠券在还车结算时抵扣）' },
-  { title: '6. 动态调价（可选，暂未上线）', text: '早晚高峰、极端天气热门区域可上浮起步价，开锁前明示，设置上浮上限，禁止静默加价。' },
-  { title: '7. 兜底（已实现最低收费）', text: '车辆故障核实后免本次费用，支持计费异常人工复核退款。\n最低收费：结算后不足 0.5 元按 0.5 元计。' },
-  { title: '8. 结算流程', text: '统计骑行时长 → 计算基础费（时段 + 周期取整 + 封顶）→ 叠加位置附加费 → 卡券抵扣基础费 → 校验最低金额 → 出账单。' }
-]
+  // 运营区围栏样式：默认不渲染围栏（仅状态判断）；点击还车点时画该点可还圈
+  // 禁停区数据模型当前不存在，接口具备后在此追加红色样式
+  const PARK_RETURN_M_DEFAULT = 500
 
 Page({
   data: {
-    latitude: DEFAULT_CENTER.latitude,
-    longitude: DEFAULT_CENTER.longitude,
+    latitude: env.defaultLocation.latitude,
+    longitude: env.defaultLocation.longitude,
+    scale: 17,
     markers: [],
     circles: [],
+    polygons: [],
+    poiOn: false,
+    statusBarHeight: 20,
     logged: false,
-    manualNo: '',
-    showManual: false,
-    loading: false,
+    // --- 状态机 ---
+    locationStatus: 'locating', // locating / ok / denied / failed
+    serviceStatus: 'unknown',   // unknown / in / out
+    supplyStatus: 'unknown',    // unknown / available / none
+    orderStatus: 'none',        // none / riding
+    rideInfo: { bikeNo: '', durationText: '00:00', feeText: '0.00' },
+    stale: false,               // 网络异常导致数据可能过期
+    // --- 派生 UI（computeUI 统一生成）---
+    banner: { text: '', action: '' },
+    decide: { main: '正在找车…', sub: '' },
+    mainBtn: { text: '正在找车…', disabled: true, kind: 'primary', icon: '', action: '' },
+    bikeCount: 0,
+    nearestDock: null,
+    selectedDock: null,
+    // --- 抽屉 ---
+    sheetOpen: false,
+    parkList: [],
+    // --- 弹窗 ---
     guideVisible: false,
     guideCountdown: 0,
     guideSections: GUIDE_SECTIONS,
     priceVisible: false,
-    priceSections: PRICE_SECTIONS,
-    parkPanelVisible: false,
-    parkList: [],
-    scale: 15,
-    statusBarHeight: 20
+    priceSections: pricing.PRICE_SECTIONS
   },
 
   onLoad() {
     this.mapCtx = wx.createMapContext('map')
-    // 自定义导航栏：取状态栏高度做顶部留白
+    // 聚合簇点击：放大到簇范围展开单车
+    if (this.mapCtx.on) {
+      this.mapCtx.on('markerClusterClick', (res) => this.onClusterTap(res))
+    }
     try {
       const win = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
       this.setData({ statusBarHeight: win.statusBarHeight || 20 })
@@ -72,22 +86,124 @@ Page({
   onShow() {
     const logged = !!wx.getStorageSync('token')
     this.setData({ logged })
+    this.refreshOrderState()
     if (logged) {
       this.loadParkPoints()
-      this.loadNearby()
+      if (this.data.locationStatus === 'ok') this.loadNearby()
+      this.maybeShowFirstGuide()
+    }
+    this.computeUI()
+  },
+
+  onHide() {
+    clearInterval(this.rideTimer)
+  },
+
+  onUnload() {
+    clearInterval(this.rideTimer)
+    clearInterval(this.guideTimer)
+  },
+
+  // ================= 状态机 =================
+
+  // 进行中订单：来自本地骑行缓存（开锁时写入 / 还车时清除）
+  refreshOrderState() {
+    const orderId = wx.getStorageSync('ridingOrderId')
+    if (orderId) {
+      this.orderId = orderId
+      this.startTime = wx.getStorageSync('ridingStartTime') || Math.floor(Date.now() / 1000)
+      this.setData({
+        orderStatus: 'riding',
+        rideInfo: {
+          bikeNo: wx.getStorageSync('ridingBikeNo') || '',
+          durationText: '00:00',
+          feeText: pricing.feeText(pricing.estimateFee(this.startTime, 0))
+        }
+      })
+      clearInterval(this.rideTimer)
+      this.tickRide()
+      this.rideTimer = setInterval(() => this.tickRide(), 1000)
+    } else {
+      clearInterval(this.rideTimer)
+      this.setData({ orderStatus: 'none' })
     }
   },
 
-  // 定位：统一走 ride.getLocation（演示模式下默认定位到高林居茶艺餐厅）
+  // 骑行中每秒只刷新时长与预估费用两个字段
+  tickRide() {
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - this.startTime)
+    const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
+    const ss = String(seconds % 60).padStart(2, '0')
+    const fee = pricing.estimateFee(this.startTime, Math.floor(seconds / 60))
+    this.setData({
+      'rideInfo.durationText': mm + ':' + ss,
+      'rideInfo.feeText': pricing.feeText(fee)
+    })
+    this.computeUI()
+  },
+
+  // 定位：区分演示定位 / 权限拒绝 / 其他失败，失败不再静默停在默认中心点
   locate() {
+    this.setData({ locationStatus: 'locating' })
+    this.computeUI()
     ride.getLocation().then((pos) => {
+      if (!isCoord(pos.latitude, pos.longitude)) {
+        this.onLocationFail('failed')
+        return
+      }
       this.setData({ latitude: pos.latitude, longitude: pos.longitude })
-      this.loadNearby()
+      // 演示模式下兜底地址视为正常；真实定位失败时区分权限与网络
+      if (pos.fallback && !env.useDefaultLocation) {
+        wx.getSetting({
+          success: (s) => this.onLocationFail(s.authSetting['scope.userLocation'] === false ? 'denied' : 'failed'),
+          fail: () => this.onLocationFail('failed')
+        })
+        return
+      }
+      this.onLocationOk(pos)
     })
   },
 
-  // 运营区围栏：正常状态不展示；点击停车点时才展示该点为中心的围栏圈
-  // fences 列表拉取一次缓存（接口公开，数据量小）
+  onLocationOk(pos) {
+    this.currentPos = pos
+    this.setData({ locationStatus: 'ok' })
+    this.refreshServiceStatus(pos)
+    this.computeNearestDock(pos)
+    this.loadNearby()
+    this.computeUI()
+  },
+
+  onLocationFail(status) {
+    this.setData({ locationStatus: status, serviceStatus: 'unknown' })
+    this.computeUI()
+  },
+
+  // 运营区判断：命中任一启用围栏即在区内（与骑行页口径一致）
+  // 注意：围栏只做状态判断，默认不画到地图上（避免圆圈铺屏），点击还车点时才画该点可还圈
+  refreshServiceStatus(pos) {
+    this.ensureFences().then((fences) => {
+      this.fences = fences
+      const inArea = !fences.length || fences.some((f) => this.inFence(pos.latitude, pos.longitude, f))
+      this.setData({ serviceStatus: inArea ? 'in' : 'out' })
+      this.computeUI()
+    })
+  },
+
+  inFence(lat, lng, f) {
+    if (f.fence_type === 'circle') {
+      return f.radius_m > 0 && isCoord(f.center_latitude, f.center_longitude) &&
+        distanceM(lat, lng, f.center_latitude, f.center_longitude) <= f.radius_m
+    }
+    if (f.fence_type === 'rect') {
+      return lat >= Math.min(f.min_latitude, f.max_latitude) && lat <= Math.max(f.min_latitude, f.max_latitude) &&
+        lng >= Math.min(f.min_longitude, f.max_longitude) && lng <= Math.max(f.min_longitude, f.max_longitude)
+    }
+    return false
+  },
+
+  // ================= 地图数据 =================
+
+  // 围栏列表缓存（公开接口，数据量小）
   ensureFences() {
     if (this.fencesCache) return Promise.resolve(this.fencesCache)
     return api.bike.fences().then((res) => {
@@ -96,178 +212,354 @@ Page({
     }).catch(() => [])
   },
 
-  // 展示指定停车点的运营区围栏（圆心=停车点，半径取围栏配置，未匹配到时按 500 米兜底）
-  // 注意：只画圈，不接管视野——放大定位由 zoomToPark 负责
-  showParkFence(latitude, longitude) {
-    return this.ensureFences().then((fences) => {
-      const f = fences.find((x) => x.fence_type === 'circle' &&
-        Math.abs((x.center_latitude || 0) - latitude) < 1e-9 &&
-        Math.abs((x.center_longitude || 0) - longitude) < 1e-9)
-      const radius = (f && f.radius_m > 0) ? f.radius_m : 500
-      this.setData({
-        circles: [{
-          latitude,
-          longitude,
-          radius,
-          color: '#00e6ccff',
-          fillColor: '#00e6cc33',
-          strokeWidth: 2
-        }]
-      })
+  // circles = 选中还车点的可还圈（默认无围栏渲染，避免圆圈铺屏）
+  mergeCircles() {
+    this.setData({ circles: this.parkHighlight ? [this.parkHighlight] : [] })
+  },
+
+  // 还车点 → marker + 最近还车点 / 抽屉列表数据
+  loadParkPoints() {
+    api.bike.parkPoints().then((res) => {
+      const points = (res.points || []).filter((p) => isCoord(p.latitude, p.longitude))
+      this.parksCache = points
+      this.parkMarkers = points.map((p, i) => ({
+        id: PARK_ID_BASE + i,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        iconPath: '/images/marker-p.png',
+        width: 28,
+        height: 28,
+        joinCluster: false,
+        callout: { content: 'P ' + p.name, display: 'BYCLICK', padding: 6, borderRadius: 8, fontSize: 11 }
+      }))
+      this.mergeMarkers()
+      this.computeNearestDock(this.currentPos)
+      this.buildParkList()
+    }).catch(() => {
+      this.setData({ stale: true })
+      this.computeUI()
     })
   },
 
-  // 恢复正常状态：隐藏围栏圈
-  hideParkFence() {
-    this.setData({ circles: [] })
-  },
-
-  // 还车点 → 绿色 markers
-  loadParkPoints() {
-    api.bike.parkPoints().then((res) => {
-      const points = (res.points || []).filter((p) => isCoord(p.latitude, p.longitude)).map((p, i) => ({
-        id: 1000 + i,
-        latitude: p.latitude,
-        longitude: p.longitude,
-        width: 20,
-        height: 20,
-        callout: { content: 'P ' + p.name, display: 'ALWAYS', padding: 4, borderRadius: 4, fontSize: 10 }
-      }))
-      this.parkMarkers = points
-      this.mergeMarkers()
-    }).catch(() => {})
-  },
-
-  // 附近车辆 → 标记点
+  // 附近可用车：joinCluster 聚合，不逐辆铺屏
   loadNearby() {
-    const { latitude, longitude } = this.data
-    api.bike.nearby(latitude, longitude, 2).then((res) => {
-      const bikes = (res.bikes || []).filter((b) => isCoord(b.latitude, b.longitude)).map((b, i) => ({
-        id: i,
+    const { latitude, longitude, scale } = this.data
+    const radiusKm = scale >= 16 ? 1 : 2
+    api.bike.nearby(latitude, longitude, radiusKm).then((res) => {
+      const bikes = (res.bikes || []).filter((b) => isCoord(b.latitude, b.longitude))
+      this.bikeMarkers = bikes.map((b, i) => ({
+        id: BIKE_ID_BASE + i,
         latitude: b.latitude,
         longitude: b.longitude,
-        width: 24,
-        height: 24,
-        callout: { content: b.bike_no, display: 'BYCLICK', padding: 4, borderRadius: 4, fontSize: 10 }
+        iconPath: '/images/marker-bike.png',
+        width: 26,
+        height: 26,
+        joinCluster: true,
+        callout: { content: b.bike_no, display: 'BYCLICK', padding: 6, borderRadius: 8, fontSize: 11 }
       }))
-      this.bikeMarkers = bikes
+      this.bikeCount = bikes.length
+      this.setData({ bikeCount: bikes.length, supplyStatus: bikes.length ? 'available' : 'none', stale: false })
       this.mergeMarkers()
-    }).catch(() => {})
+      this.computeUI()
+    }).catch(() => {
+      this.setData({ stale: true })
+      this.computeUI()
+    })
   },
 
   mergeMarkers() {
     this.setData({ markers: [].concat(this.parkMarkers || [], this.bikeMarkers || []) })
   },
 
-  onUnload() {
-    clearInterval(this.guideTimer)
-  },
-
-  onGuideClose() {
-    // 弹窗期间不允许点遮罩退出，只能等倒计时结束点确认
-  },
-
-  // --- 底部工具栏 ---
-
-  // 消息入口（装饰位，后续接平台公告/活动）
-  onBellTap() {
-    wx.showToast({ title: '暂无新消息', icon: 'none' })
-  },
-
-  // 搜停车点：弹出最近还车点列表面板
-  onSearchPark() {
-    const points = this.parkMarkers || []
-    if (!points.length) {
-      wx.showToast({ title: '暂无还车点数据', icon: 'none' })
+  // 最近还车点（决策卡副标题）
+  computeNearestDock(pos) {
+    if (!pos || !this.parksCache || !this.parksCache.length) {
+      this.setData({ nearestDock: null })
+      this.computeUI()
       return
     }
-    const { latitude, longitude } = this.data
-    const parkList = points.map((p) => {
-      const dist = this.distanceM(latitude, longitude, p.latitude, p.longitude)
+    let best = null
+    let bestDist = Infinity
+    this.parksCache.forEach((p) => {
+      const d = distanceM(pos.latitude, pos.longitude, p.latitude, p.longitude)
+      if (d < bestDist) { bestDist = d; best = p }
+    })
+    const walkMin = Math.max(1, Math.ceil(bestDist / WALK_SPEED_M_PER_MIN))
+    this.setData({
+      nearestDock: {
+        name: best.name,
+        latitude: best.latitude,
+        longitude: best.longitude,
+        distM: Math.round(bestDist),
+        distText: distText(bestDist),
+        walkMin
+      }
+    })
+    this.computeUI()
+  },
+
+  // 抽屉还车点列表（按距离排序，最近 8 个）
+  buildParkList() {
+    const pos = this.currentPos || this.data
+    const parks = this.parksCache || []
+    const parkList = parks.map((p) => {
+      const d = distanceM(pos.latitude, pos.longitude, p.latitude, p.longitude)
       return {
-        name: (p.callout && p.callout.content ? p.callout.content.replace(/^P\s*/, '') : '还车点'),
+        name: p.name,
         latitude: p.latitude,
         longitude: p.longitude,
-        dist,
-        // WXML 绑定表达式不支持方法调用，距离文案在此预生成
-        distText: dist >= 1000 ? '约' + (dist / 1000).toFixed(1) + '公里' : '约' + Math.round(dist) + '米'
+        dist: d,
+        distText: distText(d),
+        walkText: '步行 ' + Math.max(1, Math.ceil(d / WALK_SPEED_M_PER_MIN)) + ' 分钟'
       }
     }).sort((a, b) => a.dist - b.dist).slice(0, 8)
-    this.setData({ parkList, parkPanelVisible: true })
+    this.setData({ parkList })
   },
 
-  // 关闭停车点列表面板（未选择则恢复正常状态，隐藏围栏圈）
-  onParkPanelClose() {
-    this.setData({ parkPanelVisible: false })
-    this.hideParkFence()
-  },
-
-  // 点击停车点：关闭面板，放大并定位到该停车点
-  onParkTap(e) {
-    const idx = e.currentTarget.dataset.idx
-    const p = this.data.parkList[idx]
-    if (!p) return
-    this.zoomToPark(p.name, p.latitude, p.longitude)
-  },
-
-  // 地图上直接点击停车点 marker：同样放大定位（停车点 marker id 从 1000 起）
-  onMarkerTap(e) {
-    const id = e.detail.markerId
-    if (id < 1000) return // 车辆 marker 不处理
-    const p = (this.parkMarkers || []).find((m) => m.id === id)
-    if (!p) return
-    const name = p.callout && p.callout.content ? p.callout.content.replace(/^P\s*/, '') : '停车点'
-    this.zoomToPark(name, p.latitude, p.longitude)
-  },
-
-  // 放大并定位到指定停车点（列表点击 / 地图 marker 点击共用），同时展示该点围栏
-  zoomToPark(name, latitude, longitude) {
-    if (!isCoord(latitude, longitude)) {
+  // 选中还车点：放大定位 + 可还半径圈 + 决策卡切换为点位详情
+  selectDock(p) {
+    if (!isCoord(p.latitude, p.longitude)) {
       wx.showToast({ title: '该停车点坐标无效', icon: 'none' })
       return
     }
-    this.setData({ parkPanelVisible: false, latitude, longitude, scale: 17 })
-    // includePoints 传单点不会改变缩放，改用停车点周边 ~200 米紧框拟合，强制放大到停车点
+    this.setData({ selectedDock: { name: p.name, latitude: p.latitude, longitude: p.longitude }, sheetOpen: true })
     if (this.mapCtx) {
-      const delta = 0.001 // ≈110 米
+      const delta = 0.001
       this.mapCtx.includePoints({
         points: [
-          { latitude: latitude - delta, longitude: longitude - delta },
-          { latitude: latitude + delta, longitude: longitude + delta }
+          { latitude: p.latitude - delta, longitude: p.longitude - delta },
+          { latitude: p.latitude + delta, longitude: p.longitude + delta }
         ],
-        padding: [100, 100, 100, 100]
+        padding: [120, 100, 420, 100]
       })
     }
-    this.showParkFence(latitude, longitude)
-    wx.showToast({ title: '已定位到「' + name + '」', icon: 'none' })
+    this.ensureFences().then((fences) => {
+      const f = fences.find((x) => x.fence_type === 'circle' &&
+        Math.abs((x.center_latitude || 0) - p.latitude) < 1e-9 &&
+        Math.abs((x.center_longitude || 0) - p.longitude) < 1e-9)
+      const radius = (f && f.radius_m > 0) ? f.radius_m : PARK_RETURN_M_DEFAULT
+      this.parkHighlight = {
+        latitude: p.latitude,
+        longitude: p.longitude,
+        radius,
+        color: '#00D1C1AA',
+        fillColor: '#00D1C133',
+        strokeWidth: 2
+      }
+      this.mergeCircles()
+    })
   },
 
-  // Haversine 球面距离（米）
-  distanceM(lat1, lng1, lat2, lng2) {
-    const rad = Math.PI / 180
-    const dLat = (lat2 - lat1) * rad
-    const dLng = (lng2 - lng1) * rad
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
-    return 2 * 6371000 * Math.asin(Math.sqrt(a))
+  clearSelectedDock() {
+    this.parkHighlight = null
+    this.setData({ selectedDock: null })
+    this.mergeCircles()
+    this.computeUI()
   },
 
-  // 故障上报
+  onClusterTap(res) {
+    const ms = (res && res.markers) || []
+    if (!ms.length) return
+    this.mapCtx.includePoints({ points: ms.map((m) => ({ latitude: m.latitude, longitude: m.longitude })), padding: [120, 100, 420, 100] })
+  },
+
+  onMarkerTap(e) {
+    const id = e.detail.markerId
+    if (id >= PARK_ID_BASE) {
+      const p = (this.parksCache || [])[id - PARK_ID_BASE]
+      if (p) this.selectDock(p)
+    }
+    // 车辆 marker 点击展示 callout 车辆编号，无需额外处理
+  },
+
+  // 地图拖动/缩放：节流更新缩放级别与 POI 分层（scale≥17 才显示底图兴趣点）
+  onRegionChange(e) {
+    const ended = e.type === 'end' || (e.detail && e.detail.type === 'end')
+    if (!ended) return
+    const now = Date.now()
+    if (this._lastRegion && now - this._lastRegion < REGION_THROTTLE_MS) return
+    this._lastRegion = now
+    if (!this.mapCtx || !this.mapCtx.getScale) return
+    this.mapCtx.getScale({
+      success: (res) => this.setData({ scale: res.scale, poiOn: res.scale >= 17 })
+    })
+  },
+
+  // ================= 派生 UI =================
+
+  // 同一时刻只有一个主按钮态 / 提示条 / 决策卡文案，由状态优先级链生成
+  computeUI() {
+    const d = this.data
+    let mainBtn
+    let decide
+    let banner = { text: '', action: '' }
+
+    if (d.orderStatus === 'riding') {
+      mainBtn = { text: '继续骑行 ¥' + d.rideInfo.feeText + ' · ' + d.rideInfo.durationText, disabled: false, kind: 'primary', icon: '', action: 'riding' }
+      decide = null
+    } else if (!d.logged) {
+      mainBtn = { text: '登录后开始用车', disabled: false, kind: 'primary', icon: '', action: 'login' }
+      decide = { main: '登录后查看附近车辆', sub: '登录后可找车、扫码开锁' }
+    } else if (d.locationStatus === 'locating') {
+      mainBtn = { text: '正在找车…', disabled: true, kind: 'primary', icon: '', action: '' }
+      decide = { main: '正在找车…', sub: '定位中，请稍候' }
+    } else if (d.locationStatus === 'denied') {
+      mainBtn = { text: '开启定位，看看附近的车', disabled: false, kind: 'muted', icon: '', action: 'openSetting' }
+      decide = { main: '定位未开启', sub: '开启后为你推荐附近车辆' }
+      banner = { text: '需要定位权限才能找车还车', action: 'openSetting' }
+    } else if (d.locationStatus === 'failed') {
+      mainBtn = { text: '重新定位', disabled: false, kind: 'muted', icon: '', action: 'retry' }
+      decide = { main: '定位失败', sub: '检查网络后点击重试' }
+      banner = { text: '定位失败，点击重试', action: 'retry' }
+    } else if (d.serviceStatus === 'out') {
+      mainBtn = { text: '当前不在运营区', disabled: true, kind: 'muted', icon: '', action: '' }
+      decide = { main: '当前不在运营区', sub: '回到青色区域即可用车' }
+      banner = { text: '你在运营区外，骑车请回到青色区域', action: 'pan' }
+    } else if (d.supplyStatus === 'none') {
+      mainBtn = { text: '附近暂无可用车', disabled: true, kind: 'muted', icon: '', action: '' }
+      decide = { main: '附近暂时没车', sub: '可去稍远处看看，或稍后再来' }
+    } else {
+      mainBtn = { text: '扫码开锁', disabled: false, kind: 'primary', icon: '/images/icon-scan-white.png', action: 'scan' }
+      if (d.selectedDock) {
+        decide = { main: '已选还车点：' + d.selectedDock.name, sub: '可在地图查看围栏，点击「导航」前往' }
+      } else if (d.supplyStatus === 'available') {
+        decide = {
+          main: '附近 ' + d.bikeCount + ' 辆可骑',
+          sub: d.nearestDock ? '最近还车点 ' + d.nearestDock.name + ' · 步行 ' + d.nearestDock.walkMin + ' 分钟' : '可上拉查看还车点'
+        }
+      } else {
+        decide = { main: '附近车辆信息获取中…', sub: '' }
+      }
+    }
+
+    // 网络异常提示只在更高优先级提示不存在时展示
+    if (!banner.text && d.stale && d.orderStatus !== 'riding') {
+      banner = { text: '网络异常，车辆信息可能过期', action: 'retry' }
+    }
+
+    this.setData({ mainBtn, banner, decide: decide || { main: '', sub: '' } })
+  },
+
+  // ================= 交互入口 =================
+
+  onMainBtnTap() {
+    const action = this.data.mainBtn.action
+    if (action === 'riding') {
+      wx.navigateTo({ url: '/pages/riding/riding' })
+    } else if (action === 'login') {
+      wx.switchTab({ url: '/pages/me/me' })
+    } else if (action === 'openSetting') {
+      wx.openSetting({})
+    } else if (action === 'retry') {
+      this.setData({ stale: false })
+      this.locate()
+    } else if (action === 'scan') {
+      this.startScan()
+    }
+  },
+
+  onBannerTap() {
+    const action = this.data.banner.action
+    if (action === 'openSetting') {
+      wx.openSetting({})
+    } else if (action === 'retry') {
+      this.setData({ stale: false })
+      this.locate()
+    } else if (action === 'pan') {
+      this.panToNearestFence()
+    }
+  },
+
+  // 运营区外：平移视野到最近围栏中心
+  panToNearestFence() {
+    const pos = this.currentPos || this.data
+    const fences = (this.fences || []).filter((f) => isCoord(f.center_latitude, f.center_longitude))
+    if (!fences.length) return
+    let best = null
+    let bestDist = Infinity
+    fences.forEach((f) => {
+      const d = distanceM(pos.latitude, pos.longitude, f.center_latitude, f.center_longitude)
+      if (d < bestDist) { bestDist = d; best = f }
+    })
+    this.setData({ latitude: best.center_latitude, longitude: best.center_longitude, scale: 14 })
+  },
+
+  // 扫码 → 扫码页确认后开锁（主链路不变，确认步骤前置到扫码页）
+  startScan() {
+    if (!ride.requireLogin()) return
+    wx.scanCode({
+      onlyFromCamera: false,
+      success: (res) => {
+        const bikeNo = ride.parseBikeNo(res.result)
+        if (!bikeNo) {
+          wx.showToast({ title: '未识别到车辆编号', icon: 'none' })
+          return
+        }
+        wx.navigateTo({ url: '/pages/scan/scan?bike_no=' + encodeURIComponent(bikeNo) })
+      },
+      fail: () => {}
+    })
+  },
+
+  goRiding() {
+    wx.navigateTo({ url: '/pages/riding/riding' })
+  },
+
+  // --- 悬浮控制与工具条 ---
+
+  onRelocate() {
+    this.locate()
+  },
+
   goReport() {
     wx.navigateTo({ url: '/pages/report/report' })
   },
 
-  // 计价规则：长文弹窗展示整套规则
-  showPricing() {
-    this.setData({ priceVisible: true })
+  goOrders() {
+    wx.navigateTo({ url: '/pages/order/order' })
   },
 
-  onPriceClose() {
-    this.setData({ priceVisible: false })
+  onService() {
+    wx.showModal({ title: '联系客服', content: '客服热线 400-000-0000（演示），也可在「故障上报」提交车辆问题。', showCancel: false })
   },
 
-  // 骑行必读：长文弹窗，倒计时 5 秒后才允许确认退出
-  showGuide() {
+  onBellTap() {
+    wx.showToast({ title: '暂无新消息', icon: 'none' })
+  },
+
+  // --- 抽屉 ---
+
+  toggleSheet() {
+    if (this.data.selectedDock) {
+      this.clearSelectedDock()
+      return
+    }
+    this.setData({ sheetOpen: !this.data.sheetOpen })
+  },
+
+  onParkRowTap(e) {
+    const idx = e.currentTarget.dataset.idx
+    const p = this.data.parkList[idx]
+    if (p) this.selectDock({ name: p.name, latitude: p.latitude, longitude: p.longitude })
+  },
+
+  onNavDockTap(e) {
+    const idx = e.currentTarget.dataset.idx
+    const p = this.data.parkList[idx]
+    if (p) wx.openLocation({ latitude: p.latitude, longitude: p.longitude, name: p.name })
+  },
+
+  onNavSelectedDock() {
+    const p = this.data.selectedDock
+    if (p) wx.openLocation({ latitude: p.latitude, longitude: p.longitude, name: p.name })
+  },
+
+  // --- 弹窗 ---
+
+  // 骑行必读：仅首次进入弹层，确认后记录不再打扰（扫码页仍有开锁前确认）
+  maybeShowFirstGuide() {
+    if (wx.getStorageSync('guideConfirmedV1')) return
+    if (this.data.orderStatus === 'riding') return
     this.setData({ guideVisible: true, guideCountdown: GUIDE_READ_SECONDS })
     clearInterval(this.guideTimer)
     this.guideTimer = setInterval(() => {
@@ -281,60 +573,27 @@ Page({
     }, 1000)
   },
 
+  onGuideClose() {
+    // 弹窗期间不允许点遮罩退出，只能等倒计时结束点确认
+  },
+
   onGuideConfirm() {
     if (this.data.guideCountdown > 0) return
     clearInterval(this.guideTimer)
+    wx.setStorageSync('guideConfirmedV1', 1)
     this.setData({ guideVisible: false })
   },
 
-  // 编号开锁：展开/收起手输面板
-  onUnlockByNo() {
-    if (!this.data.showManual && !ride.requireLogin()) return
-    this.setData({ showManual: !this.data.showManual })
+  showPricing() {
+    this.setData({ priceVisible: true })
   },
 
-  // 扫码开锁入口
-  onScanTap() {
-    if (!ride.requireLogin()) return
-    wx.scanCode({
-      onlyFromCamera: false,
-      success: (res) => this.unlock(ride.parseBikeNo(res.result)),
-      fail: () => {}
-    })
-  },
-
-  // 手动输入编号兜底（演示可直接输 QJ0001）
-  onManualUnlock() {
-    if (!ride.requireLogin()) return
-    const no = (this.data.manualNo || '').trim().toUpperCase()
-    if (!no) {
-      wx.showToast({ title: '请输入车辆编号', icon: 'none' })
-      return
-    }
-    this.unlock(no)
-  },
-
-  onManualInput(e) {
-    this.setData({ manualNo: e.detail.value })
-  },
-
-  // 开锁：预检车辆 → 创建订单（后端校验运营区）→ 进骑行页
-  unlock(bikeNo) {
-    if (!bikeNo) {
-      wx.showToast({ title: '未识别到车辆编号', icon: 'none' })
-      return
-    }
-    if (this.data.loading) return
-    this.setData({ loading: true })
-    wx.showLoading({ title: '开锁中', mask: true })
-    const { latitude, longitude } = this.data
-    ride.unlock(bikeNo, { latitude, longitude }).then(() => {
-      wx.hideLoading()
-      wx.navigateTo({ url: '/pages/riding/riding' })
-    }).catch(() => {
-      wx.hideLoading()
-    }).finally(() => {
-      this.setData({ loading: false })
-    })
+  onPriceClose() {
+    this.setData({ priceVisible: false })
   }
 })
+
+// 距离文案（≥1km 显示公里，否则显示米）
+function distText(d) {
+  return d >= 1000 ? '约' + (d / 1000).toFixed(1) + '公里' : '约' + Math.round(d) + '米'
+}

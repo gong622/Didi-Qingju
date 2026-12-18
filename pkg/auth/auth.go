@@ -12,10 +12,17 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// 用户角色
+const (
+	RoleUser  = "user"  // 普通用户
+	RoleAdmin = "admin" // 管理员
+)
+
 // Claims JWT 载荷
 type Claims struct {
 	UserID   int64  `json:"uid"`
 	Username string `json:"username,omitempty"`
+	Role     string `json:"role,omitempty"` // 角色；空视为普通用户（兼容存量 token）
 	jwt.RegisteredClaims
 }
 
@@ -80,6 +87,34 @@ func UserID(ctx context.Context) int64 {
 		return v.UserID
 	}
 	return 0
+}
+
+// Role 从 context 取当前登录用户角色；空/未登录返回 RoleUser
+func Role(ctx context.Context) string {
+	if v, ok := ctx.Value(authKey{}).(*Claims); ok && v.Role != "" {
+		return v.Role
+	}
+	return RoleUser
+}
+
+// IsAdmin 判断当前登录用户是否管理员
+func IsAdmin(ctx context.Context) bool {
+	return Role(ctx) == RoleAdmin
+}
+
+// WithRole 向 context 注入角色（仅用于单测构造登录态；生产代码禁止调用，评审需核查）
+func WithRole(ctx context.Context, role string) context.Context {
+	return WithTestUser(ctx, 0, role)
+}
+
+// WithTestUser 向 context 注入用户 ID 与角色（仅用于单测构造登录态；生产代码禁止调用，评审需核查）
+func WithTestUser(ctx context.Context, userID int64, role string) context.Context {
+	return context.WithValue(ctx, authKey{}, &Claims{UserID: userID, Role: role})
+}
+
+// PermissionDeniedErr 当前登录用户非管理员时返回的统一错误
+func PermissionDeniedErr() error {
+	return kratoserr.Forbidden("AUTH", "admin permission required")
 }
 
 // SkipFunc 判断当前请求是否跳过鉴权（如登录、健康检查）

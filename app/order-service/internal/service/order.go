@@ -36,6 +36,7 @@ func toOrderPB(o *biz.Order) *v1.Order {
 		FeeCent:         o.FeeCent,
 		DiscountCent:    o.DiscountCent,
 		UserCouponId:    o.UserCouponID,
+		RideCardId:      o.RideCardID,
 		HandlingFeeCent: o.HandlingFeeCent,
 		PayAmountCent:   o.PayAmount(),
 		PayStatus:       o.PayStatus,
@@ -64,6 +65,15 @@ func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*
 // FinishOrder 结束骑行（user_coupon_id>0 时用券结算抵扣）
 func (s *OrderService) FinishOrder(ctx context.Context, req *v1.FinishOrderRequest) (*v1.Order, error) {
 	o, err := s.uc.Finish(ctx, req.OrderId, pkgauth.UserID(ctx), req.Latitude, req.Longitude, req.UserCouponId, req.Force)
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
+// ApplyRideCard 结算时应用骑行卡抵扣（用户在结算页自主选择）
+func (s *OrderService) ApplyRideCard(ctx context.Context, req *v1.ApplyRideCardRequest) (*v1.Order, error) {
+	o, err := s.uc.ApplyRideCard(ctx, req.OrderId, pkgauth.UserID(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -106,4 +116,39 @@ func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrder
 			PageSize: pageSize,
 		},
 	}, nil
+}
+
+// toConfigPB 运营配置转 PB
+func toConfigPB(cfg *biz.OperationSettings) *v1.OrderConfig {
+	return &v1.OrderConfig{
+		HolidayDates:      cfg.HolidayDates,
+		ForceReturnFeeCent: cfg.ForceReturnFeeCent,
+	}
+}
+
+// GetOrderConfig 查询运营配置（admin）
+func (s *OrderService) GetOrderConfig(ctx context.Context, req *v1.GetOrderConfigRequest) (*v1.OrderConfig, error) {
+	cfg, err := s.uc.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return toConfigPB(cfg), nil
+}
+
+// SetHolidayDates 配置法定节假日（admin）
+func (s *OrderService) SetHolidayDates(ctx context.Context, req *v1.SetHolidayDatesRequest) (*v1.OrderConfig, error) {
+	cfg, err := s.uc.SetHolidayDates(ctx, req.Dates)
+	if err != nil {
+		return nil, err
+	}
+	return toConfigPB(cfg), nil
+}
+
+// SetForceReturnFee 配置强制还车挪车费（admin）
+func (s *OrderService) SetForceReturnFee(ctx context.Context, req *v1.SetForceReturnFeeRequest) (*v1.OrderConfig, error) {
+	cfg, err := s.uc.SetForceReturnFee(ctx, req.FeeCent)
+	if err != nil {
+		return nil, err
+	}
+	return toConfigPB(cfg), nil
 }

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
@@ -17,6 +19,7 @@ import (
 	"qingju-bike/app/location-service/internal/server"
 	"qingju-bike/app/location-service/internal/service"
 	"qingju-bike/pkg/httpjson"
+	pkgkafka "qingju-bike/pkg/mq/kafka"
 )
 
 var flagconf string
@@ -69,7 +72,46 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewLocationUseCase(data.NewLocationRepo(dataLayer), logger)
+	// 轨迹批量写入器：唯一落库通道（定量/定时刷盘，退出前兜底刷出存量）
+	repo := data.NewLocationRepo(dataLayer)
+	batchCfg := biz.BatcherConfig{}
+	if bc.Batch != nil {
+		batchCfg = biz.BatcherConfig{
+			BufferSize:    int(bc.Batch.BufferSize),
+			FlushSize:     int(bc.Batch.FlushSize),
+			FlushInterval: time.Duration(bc.Batch.FlushIntervalMs) * time.Millisecond,
+		}
+	}
+	batcher := biz.NewBatcher(batchCfg, repo.SaveBatch, logger)
+	defer batcher.Close()
+
+	// 轨迹写入通道：Kafka 启用时走削峰链路（发布失败降级回 batcher），否则直连
+	sink := batcher
+	if bc.Kafka != nil && bc.Kafka.Enable {
+		if len(bc.Kafka.Brokers) == 0 {
+			log.NewHelper(log.With(logger, "module", "main")).
+				Warnf("kafka enabled but brokers empty, fallback to in-process batcher")
+		} else {
+			producer, err := pkgkafka.NewProducer(pkgkafka.Config{Enable: true, Brokers: bc.Kafka.Brokers})
+			if err != nil {
+				panic(err)
+			}
+			defer producer.Close()
+			consumer, err := pkgkafka.NewConsumer(pkgkafka.Config{Enable: true, Brokers: bc.Kafka.Brokers}, "location-service", data.LocationTopic)
+			if err != nil {
+				panic(err)
+			}
+			if consumer != nil {
+				defer consumer.Close()
+			}
+			consumeCtx, cancelConsume := context.WithCancel(context.Background())
+			defer cancelConsume()
+			data.StartKafkaConsume(consumeCtx, consumer, batcher, logger)
+			sink = data.NewKafkaSink(producer, batcher)
+		}
+	}
+
+	useCase := biz.NewLocationUseCase(repo, logger).AttachSink(sink)
 	svc := service.NewLocationService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

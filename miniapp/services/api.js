@@ -72,6 +72,10 @@ const order = {
   },
   list(userId, pageNum) {
     return api.get('/users/' + userId + '/orders', pageQuery(pageNum))
+  },
+  // 结算页自主选择使用骑行卡抵扣（与优惠券互斥；0 元订单直接结清）
+  applyRideCard(orderId) {
+    return api.post('/orders/' + orderId + '/apply-ride-card', {})
   }
 }
 
@@ -107,12 +111,14 @@ const operation = {
     })
   },
   // status=-1 表示全部；上报人过滤在前端按 reporter_id 完成
-  listWorkOrders(status, pageNum) {
-    return api.get('/work-orders', Object.assign({ status: status === undefined ? -1 : status }, pageQuery(pageNum)))
+  listWorkOrders(status, pageNum, reporterId) {
+    const query = Object.assign({ status: status === undefined ? -1 : status }, pageQuery(pageNum))
+    if (reporterId) query.reporter_id = reporterId
+    return api.get('/work-orders', query)
   }
 }
 
-// --- 优惠券（activity-service 8106）---
+// --- 优惠券 / 骑行卡（activity-service 8106）---
 const activity = {
   coupons(pageNum) {
     return api.get('/coupons', pageQuery(pageNum))
@@ -122,6 +128,18 @@ const activity = {
   },
   myCoupons(userId, pageNum) {
     return api.get('/users/' + userId + '/coupons', pageQuery(pageNum))
+  },
+  // 骑行卡套餐售卖列表（免登录）
+  rideCards() {
+    return api.get('/ride-cards')
+  },
+  // 购买骑行卡：返回 { card_order_id, payment_id, amount_cent }
+  purchaseRideCard(productId, userId) {
+    return api.post('/ride-cards/' + productId + '/purchase', { user_id: userId })
+  },
+  // 用户持有的骑行卡
+  myRideCards(userId) {
+    return api.get('/users/' + userId + '/ride-cards')
   }
 }
 

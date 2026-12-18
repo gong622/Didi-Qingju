@@ -24,3 +24,15 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+# 轨迹削峰 Kafka（弱依赖；enable=false 时 Upload 直连进程内批量写入器）
+kafka:
+  enable: false
+  brokers:
+    - "127.0.0.1:9092"
+
+# 轨迹批量写入参数
+batch:
+  buffer_size: 4096
+  flush_size: 100
+  flush_interval_ms: 500

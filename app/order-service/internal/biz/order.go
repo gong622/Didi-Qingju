@@ -3,6 +3,7 @@ package biz
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -37,24 +38,49 @@ type Order struct {
 	StartTime       time.Time
 	EndTime         time.Time
 	DurationMinutes int64
-	FeeCent         int64       // 计费金额（分，券抵扣前）
-	DiscountCent    int64       // 优惠券抵扣金额（分，0=未用券）
+	FeeCent         int64       // 计费金额（分，券/卡抵扣前）
+	DiscountCent    int64       // 优惠券/骑行卡抵扣金额（分，0=无抵扣）
 	UserCouponID    int64       // 使用的用户券 ID（0=未用券）
+	RideCardID      int64       // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
 	HandlingFeeCent int64       // 挪车费（分，强制还车时收取，0=正常还车）
 	PayStatus       int32       // 0=待支付 1=已支付
 	PaymentID       int64       // 关联支付单 ID（未创建时为 0）
 }
 
-// ForceReturnFeeCent 强制还车挪车费（不在还车点/运营区外还车时加收，固定 10 元）
+// RideCardFreeMinutes 骑行卡套餐免费时长（分钟）。
+// 与 activity-service 种子套餐 ride_card_products.free_minutes=120 保持一致；
+// order 侧用它计算免费时长节点的计费金额传给 activity（fee_free_cent）。
+const RideCardFreeMinutes = 120
+
+// ForceReturnFeeCent 强制还车挪车费默认值（不在还车点/运营区外还车时加收，默认 10 元）。
+// 实际取值可经运营配置下发（operation_settings 表 force_return_fee_cent 键），见 settings.go。
 const ForceReturnFeeCent = 1000
 
-// PayAmount 实付金额（分）= 计费 - 抵扣（不足最低收费按最低收费计）+ 挪车费
+// SetForceReturnFeeCent 更新当前生效的挪车费（运营下发与测试使用）
+func SetForceReturnFeeCent(cent int64) {
+	forceFeeMu.Lock()
+	forceFeeValue = cent
+	forceFeeMu.Unlock()
+}
+
+// CurrentForceReturnFeeCent 当前生效的挪车费（分）
+func CurrentForceReturnFeeCent() int64 {
+	forceFeeMu.RLock()
+	defer forceFeeMu.RUnlock()
+	return forceFeeValue
+}
+
+// PayAmount 实付金额（分）= 计费 - 抵扣（不足最低收费按最低收费计）+ 挪车费。
+// 骑行卡权益全额免单且无挪车费时不收最低费用（应收 0，不建支付单）。
 func (o *Order) PayAmount() int64 {
 	d := o.DiscountCent
 	if d > o.FeeCent {
 		d = o.FeeCent
 	}
 	pay := o.FeeCent - d
+	if o.RideCardID > 0 && pay <= 0 && o.HandlingFeeCent == 0 {
+		return 0
+	}
 	if pay < MinChargeCent {
 		pay = MinChargeCent
 	}
@@ -93,7 +119,7 @@ type BikeClient interface {
 
 // PaymentClient payment-service gRPC 客户端接口
 type PaymentClient interface {
-	CreatePayment(ctx context.Context, orderID, userID int64, channel string, amountCent int64) (paymentID int64, payParams string, err error)
+	CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (paymentID int64, payParams string, err error)
 }
 
 // CouponInfo 跨服务核销返回的券模板摘要
@@ -104,10 +130,21 @@ type CouponInfo struct {
 	ThresholdCent int64 // 使用门槛（分）
 }
 
+// CardBenefit 跨服务应用骑行卡权益的结果
+type CardBenefit struct {
+	Applied        bool
+	UserRideCardID int64
+	CardTitle      string
+	DiscountCent   int64
+}
+
 // ActivityClient activity-service gRPC 客户端接口（data 层实现；nil 表示未配置、不可用券）
 type ActivityClient interface {
 	// UseCoupon 核销用户券（activity-service 校验归属/状态/有效期/门槛并原子置已使用），返回券模板摘要
 	UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*CouponInfo, error)
+	// ApplyRideCardBenefit 结算时应用骑行卡权益：选卡+算抵扣+原子扣次。
+	// feeFreeCent 为免费时长节点的计费金额（按 RideCardFreeMinutes 计算）。
+	ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*CardBenefit, error)
 }
 
 // OrderUseCase 订单用例
@@ -116,6 +153,7 @@ type OrderUseCase struct {
 	bike     BikeClient     // 可为 nil（弱依赖）
 	payment  PaymentClient  // 可为 nil（弱依赖）
 	activity ActivityClient // 可为 nil（弱依赖：未配置时用券结算直接报错）
+	settings SettingsRepo   // 可为 nil（运营配置仓储，经 AttachSettings 注入）
 	log      *log.Helper
 }
 
@@ -150,20 +188,44 @@ const (
 
 // holidayDates 法定节假日日历（CST 日期 YYYY-MM-DD）。骨架期默认为空，
 // 后续由运营配置（配置中心/管理后台下发），不影响周末档判断。
-var holidayDates = map[string]bool{}
+// 读写经 holidayMu 串行化：管理端热更新与计费读取并发，裸 map 并发读写会触发 runtime fatal。
+var (
+	holidayMu     sync.RWMutex
+	holidayDates  = map[string]bool{}
+	forceFeeMu    sync.RWMutex
+	forceFeeValue = int64(ForceReturnFeeCent)
+)
 
-// SetHolidayDates 配置法定节假日（YYYY-MM-DD），供运营下发与测试使用
+// SetHolidayDates 配置法定节假日（YYYY-MM-DD），供运营下发与测试使用。
+// 先在局部构建完整 map 再整体替换，读者只会看到填充完成的快照。
 func SetHolidayDates(dates []string) {
-	holidayDates = make(map[string]bool, len(dates))
+	m := make(map[string]bool, len(dates))
 	for _, d := range dates {
-		holidayDates[d] = true
+		m[d] = true
 	}
+	holidayMu.Lock()
+	holidayDates = m
+	holidayMu.Unlock()
+}
+
+// CurrentHolidayDates 当前生效的节假日快照（只读副本）
+func CurrentHolidayDates() []string {
+	holidayMu.RLock()
+	defer holidayMu.RUnlock()
+	out := make([]string, 0, len(holidayDates))
+	for d := range holidayDates {
+		out = append(out, d)
+	}
+	return out
 }
 
 // IsHolidayRate 按开锁时刻判断是否走周末/节假日费率档（东八区）
 func IsHolidayRate(start time.Time) bool {
 	local := start.In(time.FixedZone("CST", 8*3600))
-	if holidayDates[local.Format("2006-01-02")] {
+	holidayMu.RLock()
+	_, holiday := holidayDates[local.Format("2006-01-02")]
+	holidayMu.RUnlock()
+	if holiday {
 		return true
 	}
 	wd := local.Weekday()
@@ -270,7 +332,7 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 				return nil, errors.OutOfFence("不在还车点范围内，距最近还车点「%s」约 %.0f 米，请挪车后重试或选择强制还车",
 					check.NearestName, check.NearestDistM)
 			}
-			o.HandlingFeeCent = ForceReturnFeeCent
+			o.HandlingFeeCent = CurrentForceReturnFeeCent()
 		}
 	}
 	// 先算费、校验券（纯计算 + 跨服务校验），全部通过后才写订单终态，避免校验失败污染订单状态
@@ -283,6 +345,7 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 	fee := CalculateFee(o.StartTime, duration)
 	discount := int64(0)
 	if userCouponID > 0 {
+		// 优惠券与骑行卡不可叠加：用券结算即不再应用卡权益（卡可在结算页另行选择）
 		if uc.activity == nil {
 			return nil, errors.BadRequest("coupon service unavailable, settle without coupon")
 		}
@@ -307,7 +370,7 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 	// 先向 payment-service 创建支付单（两段式模拟支付：mock 渠道建单为待支付，
 	// 用户再经 /payments/{id}/mock/confirm 触发渠道回调），成功则把支付单 ID 落到订单上
 	if uc.payment != nil && o.PayAmount() > 0 {
-		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", o.PayAmount())
+		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", "order", o.PayAmount())
 		if err != nil {
 			uc.log.WithContext(ctx).Errorf("grpc create payment for order %d: %v", o.ID, err)
 		} else {
@@ -346,6 +409,67 @@ func (uc *OrderUseCase) ConfirmPaid(ctx context.Context, orderID, paymentID int6
 		return nil, errors.Internal("confirm order paid: %v", err)
 	}
 	uc.log.WithContext(ctx).Infof("order %d marked paid, payment_id=%d", orderID, paymentID)
+	return o, nil
+}
+
+// ApplyRideCard 结算时应用骑行卡抵扣（用户在结算页自主选择，与优惠券互斥）：
+// 校验订单归属与状态（已还车、未支付、未用券且未用卡）→ activity 选卡算抵扣并原子扣次 →
+// 全额免单时订单直接置为已支付（无需支付，不建支付单）；部分抵扣时按卡后应付重建支付单
+// （原支付单作废不再被订单引用，mock 环境下不主动关单）。
+func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64) (*Order, error) {
+	o, err := uc.repo.FindByID(ctx, orderID)
+	if err != nil {
+		return nil, errors.OrderNotFound("order %d", orderID)
+	}
+	if userID > 0 && o.UserID != userID {
+		return nil, errors.TokenInvalid("order %d not owned by user %d", orderID, userID)
+	}
+	if o.Status != OrderStatusFinished {
+		return nil, errors.OrderStateInvalid("order %d not finished", orderID)
+	}
+	if o.PayStatus != OrderPayStatusUnpaid {
+		return nil, errors.OrderStateInvalid("order %d already paid", orderID)
+	}
+	if o.UserCouponID > 0 || o.DiscountCent > 0 {
+		return nil, errors.BadRequest("order %d already discounted, ride card cannot stack with coupon", orderID)
+	}
+	if uc.activity == nil {
+		return nil, errors.Internal("activity service unavailable")
+	}
+	feeFree := CalculateFee(o.StartTime, RideCardFreeMinutes)
+	benefit, err := uc.activity.ApplyRideCardBenefit(ctx, o.UserID, o.ID, o.DurationMinutes, o.FeeCent, feeFree)
+	if err != nil {
+		return nil, errors.Internal("apply ride card benefit: %v", err)
+	}
+	if benefit == nil || !benefit.Applied {
+		return nil, errors.BadRequest("no active ride card to apply")
+	}
+	discount := benefit.DiscountCent
+	if discount > o.FeeCent {
+		discount = o.FeeCent
+	}
+	o.RideCardID = benefit.UserRideCardID
+	o.DiscountCent = discount
+	if o.PayAmount() == 0 {
+		// 骑行卡权益全额免单：无需支付，订单直接结清并弃用还车时预建的支付单
+		o.PayStatus = OrderPayStatusPaid
+		o.PaymentID = 0
+	} else if uc.payment != nil {
+		// 部分抵扣：按卡后应付重建支付单，订单指向新支付单
+		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", "order", o.PayAmount())
+		if err != nil {
+			uc.log.WithContext(ctx).Errorf("grpc recreate payment for order %d after card: %v", o.ID, err)
+		} else {
+			o.PaymentID = payID
+			uc.log.WithContext(ctx).Infof("payment %d recreated(pending) for order %d after card (fee=%d discount=%d pay=%d)",
+				payID, o.ID, o.FeeCent, o.DiscountCent, o.PayAmount())
+		}
+	}
+	if err := uc.repo.Update(ctx, o); err != nil {
+		return nil, errors.Internal("apply ride card to order %d: %v", orderID, err)
+	}
+	uc.log.WithContext(ctx).Infof("ride card %d applied to order %d (discount=%d pay=%d paid=%d)",
+		o.RideCardID, o.ID, o.DiscountCent, o.PayAmount(), o.PayStatus)
 	return o, nil
 }
 

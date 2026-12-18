@@ -39,8 +39,43 @@ service OrderService {
     };
   }
 
+  // ApplyRideCard 结算时应用骑行卡抵扣（用户在结算页自主选择；与优惠券互斥）。
+  // 对已还车、未支付、未用券且未用卡的订单应用权益：前 2 小时免费、超时 5 折；
+  // 全额免单时订单直接置为已支付（无需支付），部分抵扣时按卡后应付重建支付单。
+  rpc ApplyRideCard (ApplyRideCardRequest) returns (Order) {
+    option (google.api.http) = {
+      post: "/api/v1/orders/{order_id}/apply-ride-card"
+      body: "*"
+    };
+  }
+
   // ConfirmOrderPaid 支付成功回调（仅 gRPC，供 payment-service 支付成功后回写订单支付状态）
   rpc ConfirmOrderPaid (ConfirmOrderPaidRequest) returns (Order) {
+  }
+
+  // ===== 以下为管理端接口（需 admin 角色 JWT） =====
+
+  // GetOrderConfig 查询运营配置（admin）
+  rpc GetOrderConfig (GetOrderConfigRequest) returns (OrderConfig) {
+    option (google.api.http) = {
+      get: "/api/v1/order-configs"
+    };
+  }
+
+  // SetHolidayDates 配置法定节假日（admin）
+  rpc SetHolidayDates (SetHolidayDatesRequest) returns (OrderConfig) {
+    option (google.api.http) = {
+      put: "/api/v1/order-configs/holiday-dates"
+      body: "*"
+    };
+  }
+
+  // SetForceReturnFee 配置强制还车挪车费（admin）
+  rpc SetForceReturnFee (SetForceReturnFeeRequest) returns (OrderConfig) {
+    option (google.api.http) = {
+      put: "/api/v1/order-configs/force-return-fee"
+      body: "*"
+    };
   }
 }
 
@@ -58,10 +93,11 @@ message Order {
   int64 fee_cent = 10;        // 计费金额（分，券抵扣前）
   int32 pay_status = 11;      // 支付状态：0=待支付 1=已支付
   int64 payment_id = 12;      // 关联支付单 ID（未创建时为 0）
-  int64 discount_cent = 13;   // 优惠券抵扣金额（分，0=未用券）
+  int64 discount_cent = 13;   // 抵扣金额（分，0=无抵扣；优惠券或骑行卡）
   int64 user_coupon_id = 14;  // 使用的用户券 ID（0=未用券）
   int64 pay_amount_cent = 15; // 实付金额（分）= fee_cent - discount_cent + handling_fee_cent
   int64 handling_fee_cent = 16; // 挪车费（分，固定 1000=10 元；0=在还车点正常还车）
+  int64 ride_card_id = 17;    // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
 }
 
 message CreateOrderRequest {
@@ -96,4 +132,27 @@ message ListUserOrdersReply {
 message ConfirmOrderPaidRequest {
   int64 order_id = 1;    // 订单 ID
   int64 payment_id = 2;  // 支付单 ID
+}
+
+message ApplyRideCardRequest {
+  int64 order_id = 1; // 订单 ID（用户取自 JWT）
+}
+
+// ===== 管理端 =====
+
+// OrderConfig 运营配置
+message OrderConfig {
+  repeated string holiday_dates = 1;      // 法定节假日（YYYY-MM-DD）
+  int64 force_return_fee_cent = 2;        // 强制还车挪车费（分）
+}
+
+message GetOrderConfigRequest {
+}
+
+message SetHolidayDatesRequest {
+  repeated string dates = 1;  // YYYY-MM-DD 列表（空数组清空）
+}
+
+message SetForceReturnFeeRequest {
+  int64 fee_cent = 1;  // 挪车费（分），>= 0
 }

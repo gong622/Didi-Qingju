@@ -1,33 +1,35 @@
 const api = require('../../services/api')
 const ride = require('../../services/ride')
+const env = require('../../config/env')
+const pricing = require('../../services/pricing')
+const geo = require('../../services/geo')
 
-// 计费规则（与后端 order-service 2026-12 基准一致，按开锁时刻取档）：
-// 人力单车——工作日 1.5 元含 30 分钟，超后每 15 分钟 1 元，封顶 15 元；
-// 周末/法定节假日 1.8 元含 30 分钟，超后每 15 分钟 1 元，封顶 18 元；最低收费 0.5 元
-const FEE_TIERS = {
-  weekday: { base: 150, baseMin: 30, unit: 100, unitMin: 15, cap: 1500 },
-  holiday: { base: 180, baseMin: 30, unit: 100, unitMin: 15, cap: 1800 }
-}
-const MIN_CHARGE_CENT = 50
+// 骑行预估直接复用共享计费模块（与后端 order-service 2026-12 基准一致）
+const feeText = pricing.feeText
+const isCoord = geo.isCoord
+const distanceM = geo.distanceM
 
 // 轨迹上报间隔（秒）
 const UPLOAD_INTERVAL = 15
+// 运营区边界提示阈值（米）：剩余余量小于该值时提示调度费风险
+const FENCE_WARN_M = 150
+// 还车点可还半径（米，与后端校验口径一致），地图上以浅绿圈示意
+const PARK_RETURN_M = 50
+// 步行速度估算（米/分钟），用于「预计 X 分钟到达」
+const WALK_SPEED_M_PER_MIN = 80
 
-// 骑行预估按周末档判断（法定节假日日历后端下发，前端骨架期仅判断周末）
-function feeTier(startTimeSec) {
-  const wd = new Date(startTimeSec * 1000).getDay()
-  return (wd === 0 || wd === 6) ? FEE_TIERS.holiday : FEE_TIERS.weekday
-}
-
-function estimateFee(startTimeSec, minutes) {
-  const t = feeTier(startTimeSec)
-  if (minutes <= t.baseMin) return t.base
-  const extra = minutes - t.baseMin
-  return Math.min(t.base + Math.ceil(extra / t.unitMin) * t.unit, t.cap)
-}
-
-function feeText(cent) {
-  return (cent / 100).toFixed(2)
+// 运营区边界提示文案（圆形围栏逐个判断，命中即返回）
+function fenceBannerText(pos, fences) {
+  for (let i = 0; i < fences.length; i++) {
+    const f = fences[i]
+    if (f.fence_type !== 'circle' || !(f.radius_m > 0)) continue
+    const d = distanceM(pos.latitude, pos.longitude, f.center_latitude, f.center_longitude)
+    if (d > f.radius_m) return '已在运营区外，还车将收取调度费 ¥10'
+    if (f.radius_m - d <= FENCE_WARN_M) {
+      return '距运营区边界 ' + Math.round(f.radius_m - d) + 'm，超出将收取调度费 ¥10'
+    }
+  }
+  return ''
 }
 
 Page({
@@ -36,9 +38,23 @@ Page({
     durationText: '00:00',
     feeText: '1.50',
     payText: '',
+    baseText: '1.50',
+    baseMinText: 30,
     coupons: [],
     selectedCouponId: 0,
-    finishing: false
+    finishing: false,
+    // 地图区域
+    latitude: env.defaultLocation.latitude,
+    longitude: env.defaultLocation.longitude,
+    scale: 16,
+    markers: [],
+    circles: [],
+    locateText: '定位中…',
+    bannerText: '',
+    nearestPark: null,
+    // 计费规则弹窗
+    priceVisible: false,
+    priceSections: pricing.PRICE_SECTIONS
   },
 
   onLoad() {
@@ -69,16 +85,19 @@ Page({
     const seconds = Math.max(0, Math.floor(Date.now() / 1000) - this.startTime)
     const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
     const ss = String(seconds % 60).padStart(2, '0')
-    const fee = estimateFee(this.startTime, Math.floor(seconds / 60))
+    const fee = pricing.estimateFee(this.startTime, Math.floor(seconds / 60))
+    const tier = pricing.feeTier(this.startTime)
     const update = {
       durationText: mm + ':' + ss,
-      feeText: feeText(fee)
+      feeText: feeText(fee),
+      baseText: feeText(tier.base),
+      baseMinText: tier.baseMin
     }
     // 选券后按券面额预估券后价（门槛不满足时不抵扣，最低收费与实际以后端结算为准）
     const sel = this.selectedCoupon
     if (sel && (sel.thresholdCent === 0 || fee >= sel.thresholdCent)) {
       const pay = Math.max(0, fee - sel.amountCent)
-      update.payText = feeText(Math.max(pay, MIN_CHARGE_CENT))
+      update.payText = feeText(Math.max(pay, pricing.MIN_CHARGE_CENT))
     } else {
       update.payText = ''
     }
@@ -145,11 +164,147 @@ Page({
     })
   },
 
+  // 周期上报轨迹，同时刷新地图区域的定位/还车点/运营区提示
   uploadLocation() {
     this.getLocation().then((pos) => {
       if (!pos) return
       api.location.upload(this.orderId, pos.latitude, pos.longitude).catch(() => {})
+      this.refreshRideEnv(pos)
     })
+  },
+
+  // 还车点列表缓存（公开接口，数据量小，进页拉一次）
+  ensureParks() {
+    if (this.parksCache) return Promise.resolve(this.parksCache)
+    return api.bike.parkPoints().then((res) => {
+      this.parksCache = (res.points || []).filter((p) => isCoord(p.latitude, p.longitude))
+      return this.parksCache
+    }).catch(() => [])
+  },
+
+  // 运营区围栏缓存
+  ensureFences() {
+    if (this.fencesCache) return Promise.resolve(this.fencesCache)
+    return api.bike.fences().then((res) => {
+      this.fencesCache = res.fences || []
+      return this.fencesCache
+    }).catch(() => [])
+  },
+
+  // 刷新骑行环境：地图中心、定位状态、最近还车点、边界提示
+  refreshRideEnv(pos) {
+    if (!isCoord(pos.latitude, pos.longitude)) return
+    this.currentPos = pos
+    const update = {
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      locateText: pos.fallback ? '默认定位' : '定位正常 ✓'
+    }
+    Promise.all([this.ensureParks(), this.ensureFences()]).then(([parks, fences]) => {
+      this.applyRideEnv(update, parks, fences)
+    }).catch(() => this.setData(update))
+  },
+
+  applyRideEnv(update, parks, fences) {
+    const pos = this.currentPos
+    const markers = parks.map((p, i) => ({
+      id: 1000 + i,
+      latitude: p.latitude,
+      longitude: p.longitude,
+      width: 20,
+      height: 20,
+      callout: { content: 'P ' + p.name, display: 'ALWAYS', padding: 4, borderRadius: 4, fontSize: 10 }
+    }))
+    let nearest = null
+    if (parks.length) {
+      let best = Infinity
+      let bestPoint = null
+      parks.forEach((p) => {
+        const d = distanceM(pos.latitude, pos.longitude, p.latitude, p.longitude)
+        if (d < best) { best = d; bestPoint = p }
+      })
+      const distText = best >= 1000
+        ? '约' + (best / 1000).toFixed(1) + '公里'
+        : '约' + Math.round(best) + 'm'
+      nearest = {
+        name: bestPoint.name,
+        latitude: bestPoint.latitude,
+        longitude: bestPoint.longitude,
+        distM: Math.round(best),
+        distText,
+        walkMin: Math.max(1, Math.ceil(best / WALK_SPEED_M_PER_MIN))
+      }
+    }
+    update.markers = markers
+    update.circles = nearest ? [{
+      latitude: nearest.latitude,
+      longitude: nearest.longitude,
+      radius: PARK_RETURN_M,
+      color: '#00e6cc99',
+      fillColor: '#00e6cc33',
+      strokeWidth: 1
+    }] : []
+    update.nearestPark = nearest
+    update.bannerText = fenceBannerText(pos, fences)
+    this.setData(update)
+  },
+
+  // 导航去最近还车点（拉起微信内置地图导航）
+  navNearest() {
+    const p = this.data.nearestPark
+    if (!p) return
+    wx.openLocation({ latitude: p.latitude, longitude: p.longitude, name: p.name })
+  },
+
+  // 找不到 P 点：列出最近 3 个还车点供选择导航
+  onFindParkTap() {
+    this.ensureParks().then((parks) => {
+      const pos = this.currentPos
+      if (!pos || !parks.length) {
+        wx.showToast({ title: '暂无还车点数据', icon: 'none' })
+        return
+      }
+      const sorted = parks.map((p) => ({
+        name: p.name,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        dist: distanceM(pos.latitude, pos.longitude, p.latitude, p.longitude)
+      })).sort((a, b) => a.dist - b.dist).slice(0, 3)
+      wx.showActionSheet({
+        itemList: sorted.map((p) => p.name + '（' + Math.round(p.dist) + 'm）'),
+        success: (res) => {
+          const p = sorted[res.tapIndex]
+          if (p) wx.openLocation({ latitude: p.latitude, longitude: p.longitude, name: p.name })
+        }
+      })
+    })
+  },
+
+  // 临时停车：后端能力暂未上线（见计费规则第 4 条）
+  onPauseTap() {
+    wx.showToast({ title: '临时停车功能暂未上线', icon: 'none' })
+  },
+
+  // 客服 / 保险 / 计费说明（演示环境为静态说明）
+  onService() {
+    wx.showModal({ title: '联系客服', content: '客服热线 400-000-0000（演示），也可在「车辆故障上报」提交问题。', showCancel: false })
+  },
+
+  onInsurance() {
+    wx.showModal({ title: '骑行保险', content: '合规骑行期间享骑行意外保障，出险请先保障人身安全并及时联系客服。', showCancel: false })
+  },
+
+  onBillingQ() {
+    wx.showModal({ title: '关锁仍在计费？', content: '计费以还车成功为准：还车前即使临时关锁也会持续计时，请在 P 点 50m 内完成还车。', showCancel: false })
+  },
+
+  // 计费规则弹窗
+  showPricing() {
+    this.setData({ priceVisible: true })
+  },
+
+  onPriceClose() {
+    this.setData({ priceVisible: false })
   },
 
   // 查看当前骑行轨迹
@@ -212,43 +367,14 @@ Page({
       wx.removeStorageSync('ridingStartTime')
       wx.removeStorageSync('ridingBikeNo')
       wx.hideLoading()
-      const discountPart = order.discount_cent > 0
-        ? '，券抵 ¥' + feeText(order.discount_cent)
-        : ''
-      const handlingPart = order.handling_fee_cent > 0
-        ? '，含挪车费 ¥' + feeText(order.handling_fee_cent)
-        : ''
-      const pay = order.pay_amount_cent !== undefined ? order.pay_amount_cent : order.fee_cent
-      wx.showModal({
-        title: '还车成功',
-        content: '本次骑行 ' + order.duration_minutes + ' 分钟，费用 ¥' + feeText(order.fee_cent) + discountPart + handlingPart + '，实付 ¥' + feeText(pay) + '，是否立即支付？',
-        cancelText: '稍后支付',
-        confirmText: '去支付',
-        success: (res) => {
-          if (res.confirm && order.payment_id) {
-            this.payOrder(order.payment_id)
-          } else {
-            wx.navigateTo({ url: '/pages/order/order' })
-          }
-        }
-      })
+      // 进入订单结算页（还车地点：50m 内命中还车点时展示其名称）
+      const park = this.data.nearestPark
+      const returnLabel = (park && park.distM <= PARK_RETURN_M) ? park.name : ''
+      wx.setStorageSync('settleOrder', { order, returnLabel })
+      wx.redirectTo({ url: '/pages/settle/settle' })
     }).catch(() => {
       wx.hideLoading()
       this.setData({ finishing: false })
-    })
-  },
-
-  // 模拟渠道支付（对应真实微信支付：拉起收银台 → 渠道回调 → 订单回写已支付）
-  payOrder(paymentId) {
-    wx.showLoading({ title: '支付中', mask: true })
-    api.payment.mockConfirm(paymentId).then(() => {
-      wx.hideLoading()
-      wx.showToast({ title: '支付成功', icon: 'success' })
-      setTimeout(() => wx.navigateTo({ url: '/pages/order/order' }), 800)
-    }).catch(() => {
-      wx.hideLoading()
-      // 支付失败不阻断，跳订单页可对待支付订单重试
-      wx.navigateTo({ url: '/pages/order/order' })
     })
   }
 })

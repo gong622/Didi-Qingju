@@ -28,8 +28,9 @@ type OrderPO struct {
 	EndTime         *time.Time // 骑行结束时间；未完成为 NULL（避免零值 time.Time 写库报错）
 	DurationMinutes int64
 	FeeCent         int64
-	DiscountCent    int64 // 优惠券抵扣金额（分，0=未用券）
+	DiscountCent    int64 // 优惠券/骑行卡抵扣金额（分，0=无抵扣）
 	UserCouponID    int64 // 使用的用户券 ID（0=未用券）
+	RideCardID      int64 // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
 	HandlingFeeCent int64 // 挪车费（分，强制还车时收取，0=正常还车）
 	PayStatus       int32 // 0=待支付 1=已支付
 	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
@@ -61,7 +62,7 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&OrderPO{}); err != nil {
+	if err := db.AutoMigrate(&OrderPO{}, &OperationSettingPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate orders: %w", err)
 	}
 	cleanup := func() {
@@ -98,6 +99,7 @@ func toOrderPO(o *biz.Order) *OrderPO {
 		FeeCent:         o.FeeCent,
 		DiscountCent:    o.DiscountCent,
 		UserCouponID:    o.UserCouponID,
+		RideCardID:      o.RideCardID,
 		HandlingFeeCent: o.HandlingFeeCent,
 		PayStatus:       o.PayStatus,
 		PaymentID:       o.PaymentID,
@@ -123,6 +125,7 @@ func toOrder(po *OrderPO) *biz.Order {
 		FeeCent:         po.FeeCent,
 		DiscountCent:    po.DiscountCent,
 		UserCouponID:    po.UserCouponID,
+		RideCardID:      po.RideCardID,
 		HandlingFeeCent: po.HandlingFeeCent,
 		PayStatus:       po.PayStatus,
 		PaymentID:       po.PaymentID,
@@ -157,6 +160,7 @@ func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
 			"fee_cent":          o.FeeCent,
 			"discount_cent":     o.DiscountCent,
 			"user_coupon_id":    o.UserCouponID,
+			"ride_card_id":      o.RideCardID,
 			"handling_fee_cent": o.HandlingFeeCent,
 			"pay_status":        o.PayStatus,
 			"payment_id":        o.PaymentID,

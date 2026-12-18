@@ -71,6 +71,30 @@ func (r *operationRepository) ListParkPoints(ctx context.Context) ([]*biz.ParkPo
 	return out, nil
 }
 
+func (r *operationRepository) SaveFence(ctx context.Context, f *biz.OperationFence) error {
+	return r.data.db.WithContext(ctx).Create(toFencePO(f)).Error
+}
+
+func (r *operationRepository) UpdateFence(ctx context.Context, f *biz.OperationFence) error {
+	return r.data.db.WithContext(ctx).Save(toFencePO(f)).Error
+}
+
+func (r *operationRepository) DeleteFence(ctx context.Context, id int64) error {
+	return r.data.db.WithContext(ctx).Delete(&OperationFencePO{}, id).Error
+}
+
+func (r *operationRepository) SaveParkPoint(ctx context.Context, p *biz.ParkPoint) error {
+	return r.data.db.WithContext(ctx).Create(toParkPointPO(p)).Error
+}
+
+func (r *operationRepository) UpdateParkPoint(ctx context.Context, p *biz.ParkPoint) error {
+	return r.data.db.WithContext(ctx).Save(toParkPointPO(p)).Error
+}
+
+func (r *operationRepository) DeleteParkPoint(ctx context.Context, id int64) error {
+	return r.data.db.WithContext(ctx).Delete(&ParkPointPO{}, id).Error
+}
+
 func toFence(po *OperationFencePO) *biz.OperationFence {
 	return &biz.OperationFence{
 		ID: po.ID, Name: po.Name, FenceType: po.FenceType,
@@ -78,6 +102,24 @@ func toFence(po *OperationFencePO) *biz.OperationFence {
 		RadiusM: po.RadiusM,
 		MinLat:  po.MinLat, MinLng: po.MinLng, MaxLat: po.MaxLat, MaxLng: po.MaxLng,
 		Status: po.Status,
+	}
+}
+
+func toFencePO(f *biz.OperationFence) *OperationFencePO {
+	return &OperationFencePO{
+		ID: f.ID, Name: f.Name, FenceType: f.FenceType,
+		CenterLat: f.CenterLat, CenterLng: f.CenterLng,
+		RadiusM: f.RadiusM,
+		MinLat:  f.MinLat, MinLng: f.MinLng, MaxLat: f.MaxLat, MaxLng: f.MaxLng,
+		Status: f.Status,
+	}
+}
+
+func toParkPointPO(p *biz.ParkPoint) *ParkPointPO {
+	return &ParkPointPO{
+		ID: p.ID, Name: p.Name,
+		Latitude: p.Latitude, Longitude: p.Longitude,
+		RadiusM: p.RadiusM, Status: p.Status,
 	}
 }
 

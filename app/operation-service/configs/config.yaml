@@ -24,3 +24,9 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+clients:
+  bike_addr: "127.0.0.1:9101" # 为空则跳过工单与车辆状态联动
+  order_addr: ""
+  payment_addr: ""
+  user_addr: ""
