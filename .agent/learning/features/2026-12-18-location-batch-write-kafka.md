@@ -1,7 +1,7 @@
 # 轨迹异步批量写入与 Kafka 削峰（location-service）
 
 - 日期: 2026-12-18
-- 作者: 未知
+- 作者: CodeBuddy
 - 分类: feature
 - 项目: qingju-bike
 - tags: location, batch-write, kafka, backpressure, performance
@@ -19,7 +19,8 @@
 ## 踩坑点
 
 - 轨迹可见性变为异步（≤ 刷盘间隔）：上传后立即 `latest` 可能 404，轮询/延迟约 500ms 后可见——e2e 实测确认，前端查询侧需容忍。
-- 本地 Kafka 镜像（bitnami/kafka:3.7）拉取被 registry 拒绝，真实 broker 链路未 e2e 验证；已用单测覆盖"未启用/空 brokers→nil+静默降级"路径。
+- bitnami/kafka:3.7 镜像已被 registry 拒绝拉取（多次确认，DaoCloud 镜像代理同样被拒），compose 已换 `apache/kafka:3.7.0`（env 变量体系不同：`KAFKA_*` 直命名 + `CLUSTER_ID`，双 listener：容器内 `kafka:29092` / 宿主 `localhost:9092`）。
+- **服务启动时 topic 必须已存在**：消费者先于 topic 创建时加入组拿到空分配，之后卡在 rebalance 循环不消费（组反复 rebalancing、无 commit）。已实测踩中：首次验证时 topic 由首条消息自动创建，重启服务并预建 topic 后恢复正常。生产环境建议预建 topic 或接受首次部署消费延迟。
 
 ## 注意事项
 
@@ -30,7 +31,9 @@
 
 ## 证据与验证
 
-- 状态：已验证（Kafka 启用链路未验证）
-- 证据位置：`docs/design-2026-12-18-轨迹批量写入与削峰.md`；`app/location-service/internal/biz/batcher.go`、`internal/data/mq.go`
+- 状态：已验证（含 Kafka 真实链路与降级链路，2026-12-18 实测）
+- 证据位置：`docs/design-2026-12-18-轨迹批量写入与削峰.md`；`app/location-service/internal/biz/batcher.go`、`internal/data/mq.go`；`deploy/docker/docker-compose.dev.yaml`（kafka 段）
 - 验证：`go test ./...` 全绿（新增 batcher 5 用例 + pkg/geo、pkg/idgen、pkg/mq/kafka 单测）；本地起 8104 实测上报 3 点→刷盘窗口内 latest 404→约 1s 后可见→track 3 点完整有序
-- 适用范围：单机骨架期；Kafka 真实链路待 broker 可用后补 e2e
+- Kafka 真实链路（2026-12-18）：compose 换 apache/kafka:3.7.0（KRaft），预建 topic 后重启服务，上报 2 点→broker offset=2→消费组 LAG=0→DB 落库→latest/track 均可见；最小调试消费者（debug 组）独立验证宿主机 kafka-go 收发正常
+- 降级链路（2026-12-18）：`docker stop qingju-kafka` 后上报 2 点，Publish 失败自动落回进程内 batcher，20s 内 track 2 点完整可见，不丢点
+- 适用范围：单机骨架期；Kafka 启用态需预建 topic（见踩坑点），验证后 `kafka.enable` 已还原为 false
