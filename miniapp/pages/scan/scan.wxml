@@ -1,5 +1,36 @@
 <view class="container">
+  <view class="icon">🚲</view>
   <view class="title">扫码用车</view>
-  <view class="placeholder">占位页：扫码后调用 /bikes/scan/{bike_no} 开锁</view>
-  <button type="primary" bindtap="onScanTap">模拟扫码</button>
+  <view class="hint">扫描车把或车身上的二维码，自动识别车辆编号并开锁</view>
+  <button type="primary" class="scan-btn" bindtap="onScanTap" disabled="{{loading}}">扫一扫，开锁骑车</button>
+
+  <view class="divider"><text>或手动输入车辆编号</text></view>
+
+  <view class="manual">
+    <input
+      class="manual-input"
+      placeholder="如 QJ0001"
+      value="{{manualNo}}"
+      bindinput="onManualInput"
+      confirm-type="done"
+    />
+    <button type="primary" class="manual-btn" size="mini" bindtap="onManualUnlock" disabled="{{loading}}">开锁</button>
+  </view>
+</view>
+
+<!-- 开锁前确认：扫码/输号成功后先确认，再开锁 -->
+<view class="confirm-mask" wx:if="{{confirmVisible}}" catchtap="onCancelConfirm">
+  <view class="confirm-panel" catchtap="">
+    <view class="confirm-title">开锁前请确认</view>
+    <view class="confirm-bike">车辆编号 {{pendingBikeNo}}</view>
+    <view class="confirm-item" wx:for="{{confirmItems}}" wx:key="*this">
+      <text class="confirm-dot"></text>
+      <text class="confirm-text">{{item}}</text>
+    </view>
+    <view class="confirm-price" bindtap="onPriceDetail">{{priceLine}} · 查看计价 ›</view>
+    <button class="confirm-btn" bindtap="onConfirmUnlock" disabled="{{loading}}">
+      {{loading ? '开锁中…' : '确认开锁'}}
+    </button>
+    <view class="confirm-cancel" bindtap="onCancelConfirm">取消</view>
+  </view>
 </view>

@@ -1,0 +1,222 @@
+/* 骑行卡页 */
+.page-ride-card {
+  padding: 24rpx 32rpx 200rpx;
+  box-sizing: border-box;
+}
+
+.page-ride-card .empty {
+  text-align: center;
+  color: #999999;
+  padding: 80rpx 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  font-size: 28rpx;
+}
+
+/* 顶部权益说明 */
+.page-ride-card .hero {
+  background: linear-gradient(135deg, #00d6b9, #00b894);
+  border-radius: 20rpx;
+  padding: 36rpx 32rpx;
+  color: #ffffff;
+  margin-bottom: 28rpx;
+}
+
+.page-ride-card .hero-title {
+  font-size: 36rpx;
+  font-weight: bold;
+  margin-bottom: 12rpx;
+}
+
+.page-ride-card .hero-sub {
+  font-size: 24rpx;
+  opacity: 0.92;
+  line-height: 1.6;
+}
+
+/* 区块标题 */
+.page-ride-card .section-title {
+  font-size: 30rpx;
+  font-weight: bold;
+  margin: 8rpx 0 20rpx;
+}
+
+/* 我的骑行卡 */
+.page-ride-card .mine-section {
+  margin-bottom: 28rpx;
+}
+
+.page-ride-card .my-card {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 16rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+  display: flex;
+  align-items: center;
+}
+
+.page-ride-card .my-card-info {
+  flex: 1;
+}
+
+.page-ride-card .my-card-title {
+  font-size: 30rpx;
+  font-weight: bold;
+}
+
+.page-ride-card .my-card-sub {
+  font-size: 22rpx;
+  color: #999999;
+  margin-top: 8rpx;
+}
+
+.page-ride-card .status-text {
+  font-size: 26rpx;
+}
+
+.page-ride-card .status-0 { color: #00d6b9; }
+.page-ride-card .status-1 { color: #ff9500; }
+.page-ride-card .status-2 { color: #bbbbbb; }
+
+/* 套餐卡片 */
+.page-ride-card .empty-inline {
+  text-align: center;
+  color: #999999;
+  font-size: 26rpx;
+  padding: 32rpx 0;
+}
+
+.page-ride-card .product {
+  position: relative;
+  background: #ffffff;
+  border-radius: 20rpx;
+  padding: 32rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+  border: 3rpx solid transparent;
+}
+
+.page-ride-card .product.selected {
+  border-color: #00d6b9;
+}
+
+.page-ride-card .tag {
+  position: absolute;
+  top: -14rpx;
+  left: 32rpx;
+  background: #ff9500;
+  color: #ffffff;
+  font-size: 20rpx;
+  padding: 4rpx 18rpx;
+  border-radius: 20rpx 20rpx 20rpx 0;
+}
+
+.page-ride-card .check {
+  position: absolute;
+  top: 28rpx;
+  right: 32rpx;
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  text-align: center;
+  border-radius: 50%;
+  font-size: 28rpx;
+  color: #ffffff;
+  background: #d9d9d9;
+}
+
+.page-ride-card .product.selected .check {
+  background: #00d6b9;
+}
+
+.page-ride-card .p-title {
+  font-size: 32rpx;
+  font-weight: bold;
+  margin-bottom: 10rpx;
+}
+
+.page-ride-card .p-desc {
+  font-size: 24rpx;
+  color: #999999;
+  margin-bottom: 18rpx;
+}
+
+.page-ride-card .p-price {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.page-ride-card .price {
+  color: #00b894;
+  font-size: 40rpx;
+  font-weight: bold;
+}
+
+.page-ride-card .original {
+  color: #bbbbbb;
+  font-size: 24rpx;
+  text-decoration: line-through;
+}
+
+/* 购买须知 */
+.page-ride-card .notice {
+  background: #f2f5f5;
+  border-radius: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-top: 8rpx;
+}
+
+.page-ride-card .notice-title {
+  font-size: 28rpx;
+  font-weight: bold;
+  margin-bottom: 14rpx;
+}
+
+.page-ride-card .notice-item {
+  font-size: 22rpx;
+  color: #999999;
+  line-height: 1.8;
+}
+
+/* 底部合计 + 立即开通 */
+.page-ride-card .footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  padding: 20rpx 32rpx calc(20rpx + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  box-shadow: 0 -2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-ride-card .total {
+  font-size: 26rpx;
+  color: #666666;
+}
+
+.page-ride-card .total-price {
+  color: #ff5000;
+  font-size: 40rpx;
+  font-weight: bold;
+  margin-left: 4rpx;
+}
+
+.page-ride-card .buy-btn {
+  flex: 1;
+  background: #00d6b9;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: bold;
+  border-radius: 48rpx;
+}
+
+.page-ride-card .buy-btn[disabled] {
+  background: #a8e6dd;
+  color: #ffffff;
+}

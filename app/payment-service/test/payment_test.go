@@ -33,24 +33,111 @@ func (m *memoryPaymentRepo) Update(ctx context.Context, p *biz.Payment) error {
 	return nil
 }
 
-func TestCreateMockPayment(t *testing.T) {
-	uc := biz.NewPaymentUseCase(&memoryPaymentRepo{payments: map[int64]*biz.Payment{}}, newTestLogger())
-	p, params, err := uc.Create(context.Background(), 100, 1, "mock", 300)
+// fakeOrderClient 记录支付成功回调调用；fail=true 模拟回调失败（不影响确认成功）
+type fakeOrderClient struct {
+	calls [][2]int64 // orderID, paymentID
+	fail  bool
+}
+
+func (f *fakeOrderClient) ConfirmOrderPaid(ctx context.Context, orderID, paymentID int64) error {
+	if f.fail {
+		return errNotFound{}
+	}
+	f.calls = append(f.calls, [2]int64{orderID, paymentID})
+	return nil
+}
+
+func TestCreatePendingPayment(t *testing.T) {
+	uc := biz.NewPaymentUseCase(&memoryPaymentRepo{payments: map[int64]*biz.Payment{}}, nil, nil, newTestLogger())
+	p, params, err := uc.Create(context.Background(), 100, 1, "mock", "order", 300)
 	if err != nil {
 		t.Fatalf("create payment: %v", err)
 	}
-	if p.Status != biz.PayStatusSuccess {
-		t.Fatalf("mock payment status = %d, want success", p.Status)
+	if p.Status != biz.PayStatusPending {
+		t.Fatalf("mock payment status = %d, want pending(0)", p.Status)
 	}
 	if params == "" {
 		t.Fatal("pay params should not be empty")
 	}
 }
 
-func TestRefundFlow(t *testing.T) {
-	uc := biz.NewPaymentUseCase(&memoryPaymentRepo{payments: map[int64]*biz.Payment{}}, newTestLogger())
+func TestMockConfirmFlow(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	order := &fakeOrderClient{}
+	uc := biz.NewPaymentUseCase(repo, order, nil, newTestLogger())
 	ctx := context.Background()
-	p, _, _ := uc.Create(ctx, 100, 1, "mock", 300)
+
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+
+	confirmed, err := uc.MockConfirm(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("mock confirm: %v", err)
+	}
+	if confirmed.Status != biz.PayStatusSuccess || confirmed.TransactionID == "" {
+		t.Fatalf("unexpected payment: %+v", confirmed)
+	}
+	if len(order.calls) != 1 || order.calls[0] != [2]int64{100, p.ID} {
+		t.Fatalf("order callback calls = %v, want [[100 %d]]", order.calls, p.ID)
+	}
+}
+
+func TestMockConfirmIdempotent(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	order := &fakeOrderClient{}
+	uc := biz.NewPaymentUseCase(repo, order, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("first confirm: %v", err)
+	}
+	again, err := uc.MockConfirm(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("second confirm should be idempotent: %v", err)
+	}
+	if again.Status != biz.PayStatusSuccess {
+		t.Fatalf("status = %d, want success", again.Status)
+	}
+	if len(order.calls) != 1 {
+		t.Fatalf("order callback called %d times, want 1", len(order.calls))
+	}
+}
+
+func TestMockConfirmOrderCallbackFailureNotBlocking(t *testing.T) {
+	// 回调 order 失败：支付确认本身仍应成功（弱依赖，靠对账补偿）
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, &fakeOrderClient{fail: true}, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+
+	confirmed, err := uc.MockConfirm(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("confirm should succeed despite callback failure: %v", err)
+	}
+	if confirmed.Status != biz.PayStatusSuccess {
+		t.Fatalf("status = %d, want success", confirmed.Status)
+	}
+}
+
+func TestMockConfirmWrongChannel(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "wechat", "order", 300)
+
+	if _, err := uc.MockConfirm(ctx, p.ID); err == nil {
+		t.Fatal("expected wechat channel mock confirm to fail")
+	}
+}
+
+func TestRefundFlow(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
 
 	refunded, err := uc.Refund(ctx, p.ID, 300, "test refund")
 	if err != nil {
@@ -62,12 +149,66 @@ func TestRefundFlow(t *testing.T) {
 }
 
 func TestRefundPendingFails(t *testing.T) {
-	uc := biz.NewPaymentUseCase(&memoryPaymentRepo{payments: map[int64]*biz.Payment{}}, newTestLogger())
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
 	ctx := context.Background()
-	// 重建一个 pending 状态支付单：直接走 repo 层模拟
-	p := &biz.Payment{ID: 999, OrderID: 1, UserID: 1, Channel: "wechat", AmountCent: 100, Status: biz.PayStatusPending}
-	_ = uc // repo 注入略，验证负数金额校验即可
-	if _, _, err := uc.Create(ctx, p.OrderID, p.UserID, "wechat", -1); err == nil {
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300) // 待支付，未 confirm
+
+	if _, err := uc.Refund(ctx, p.ID, 300, "refund pending"); err == nil {
+		t.Fatal("expected refund on pending payment to fail")
+	}
+	if _, _, err := uc.Create(ctx, p.OrderID, p.UserID, "wechat", "order", -1); err == nil {
 		t.Fatal("expected negative amount to fail")
+	}
+}
+
+// fakeActivityClient 记录购卡支付回调调用
+type fakeActivityClient struct {
+	calls [][2]int64 // cardOrderID, paymentID
+}
+
+func (f *fakeActivityClient) ConfirmCardPaid(ctx context.Context, cardOrderID, paymentID int64) error {
+	f.calls = append(f.calls, [2]int64{cardOrderID, paymentID})
+	return nil
+}
+
+func TestMockConfirmRoutesRideCardToActivity(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	activity := &fakeActivityClient{}
+	uc := biz.NewPaymentUseCase(repo, nil, activity, newTestLogger())
+	ctx := context.Background()
+
+	p, _, err := uc.Create(ctx, 500, 1, "mock", biz.BizTypeRideCard, 2500)
+	if err != nil {
+		t.Fatalf("create ride card payment: %v", err)
+	}
+	if p.BizType != biz.BizTypeRideCard {
+		t.Fatalf("biz type = %q, want ride_card", p.BizType)
+	}
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("mock confirm: %v", err)
+	}
+	if len(activity.calls) != 1 || activity.calls[0] != [2]int64{500, p.ID} {
+		t.Fatalf("activity callback calls = %v, want [[500 %d]]", activity.calls, p.ID)
+	}
+}
+
+func TestMockConfirmEmptyBizTypeDefaultsToOrder(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	order := &fakeOrderClient{}
+	activity := &fakeActivityClient{}
+	uc := biz.NewPaymentUseCase(repo, order, activity, newTestLogger())
+	ctx := context.Background()
+
+	// 空 biz_type 兼容历史调用 → 走 order 回调
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "", 300)
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("mock confirm: %v", err)
+	}
+	if len(order.calls) != 1 {
+		t.Fatalf("order callback called %d times, want 1", len(order.calls))
+	}
+	if len(activity.calls) != 0 {
+		t.Fatalf("activity callback called %d times, want 0", len(activity.calls))
 	}
 }

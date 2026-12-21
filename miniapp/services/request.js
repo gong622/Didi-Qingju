@@ -25,7 +25,7 @@ function request(path, method = 'GET', data = {}) {
           resolve(res.data)
         } else if (res.statusCode === 401) {
           wx.removeStorageSync('token')
-          wx.showToast({ title: '请先登录', icon: 'none' })
+          wx.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
           reject(res)
         } else {
           const msg = (res.data && res.data.message) || '请求失败'

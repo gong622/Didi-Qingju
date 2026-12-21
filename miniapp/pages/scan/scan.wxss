@@ -1,1 +1,169 @@
-/* 扫码页占位样式 */
+/* 扫码用车页 */
+.container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 80rpx 48rpx;
+}
+
+.container .icon {
+  font-size: 96rpx;
+  margin-bottom: 16rpx;
+}
+
+.container .title {
+  font-size: 40rpx;
+  font-weight: bold;
+  color: #333333;
+}
+
+.container .hint {
+  color: #999999;
+  font-size: 26rpx;
+  text-align: center;
+  margin: 16rpx 0 48rpx;
+}
+
+.container .scan-btn {
+  width: 100%;
+  background-color: #00e6cc;
+  border-radius: 44rpx;
+}
+
+.container .divider {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  margin: 56rpx 0 32rpx;
+  color: #999999;
+  font-size: 24rpx;
+}
+
+.container .divider::before,
+.container .divider::after {
+  content: '';
+  flex: 1;
+  height: 2rpx;
+  background: #e0e0e0;
+}
+
+.container .divider text {
+  padding: 0 20rpx;
+}
+
+.container .manual {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.container .manual-input {
+  flex: 1;
+  height: 72rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 36rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
+.container .manual-btn {
+  background-color: #00e6cc;
+  border-radius: 36rpx;
+}
+
+/* 开锁前确认弹层 */
+.confirm-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.confirm-panel {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 40rpx 40rpx calc(40rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.confirm-title {
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.confirm-bike {
+  text-align: center;
+  font-size: 26rpx;
+  color: #008576;
+  font-weight: 600;
+  margin: 16rpx 0 28rpx;
+}
+
+.confirm-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.confirm-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #00d1c1;
+  margin-top: 16rpx;
+  flex-shrink: 0;
+}
+
+.confirm-text {
+  font-size: 26rpx;
+  color: #333333;
+  line-height: 1.6;
+}
+
+.confirm-price {
+  text-align: center;
+  font-size: 24rpx;
+  color: #999999;
+  margin: 12rpx 0 32rpx;
+}
+
+.confirm-btn {
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 44rpx;
+  background: #008576;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+  padding: 0;
+}
+
+.confirm-btn::after {
+  border: none;
+}
+
+.confirm-btn[disabled] {
+  background: #e0e0e0;
+  color: #666666;
+}
+
+.confirm-cancel {
+  text-align: center;
+  font-size: 28rpx;
+  color: #999999;
+  padding: 24rpx 0 0;
+}

@@ -3,6 +3,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -25,9 +26,15 @@ type OrderPO struct {
 	EndLatitude     float64
 	EndLongitude    float64
 	StartTime       time.Time
-	EndTime         time.Time
+	EndTime         *time.Time // 骑行结束时间；未完成为 NULL（避免零值 time.Time 写库报错）
 	DurationMinutes int64
 	FeeCent         int64
+	DiscountCent    int64 // 优惠券/骑行卡抵扣金额（分，0=无抵扣）
+	UserCouponID    int64 // 使用的用户券 ID（0=未用券）
+	RideCardID      int64 // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
+	HandlingFeeCent int64 // 挪车费（分，强制还车时收取，0=正常还车）
+	PayStatus       int32 // 0=待支付 1=已支付
+	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -56,7 +63,7 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&OrderPO{}); err != nil {
+	if err := db.AutoMigrate(&OrderPO{}, &OperationSettingPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate orders: %w", err)
 	}
 	cleanup := func() {
@@ -79,7 +86,7 @@ func NewOrderRepo(data *Data) biz.OrderRepo {
 }
 
 func toOrderPO(o *biz.Order) *OrderPO {
-	return &OrderPO{
+	po := &OrderPO{
 		ID:              o.ID,
 		UserID:          o.UserID,
 		BikeNo:          o.BikeNo,
@@ -89,14 +96,23 @@ func toOrderPO(o *biz.Order) *OrderPO {
 		EndLatitude:     o.EndLatitude,
 		EndLongitude:    o.EndLongitude,
 		StartTime:       o.StartTime,
-		EndTime:         o.EndTime,
 		DurationMinutes: o.DurationMinutes,
 		FeeCent:         o.FeeCent,
+		DiscountCent:    o.DiscountCent,
+		UserCouponID:    o.UserCouponID,
+		RideCardID:      o.RideCardID,
+		HandlingFeeCent: o.HandlingFeeCent,
+		PayStatus:       o.PayStatus,
+		PaymentID:       o.PaymentID,
 	}
+	if !o.EndTime.IsZero() {
+		po.EndTime = &o.EndTime
+	}
+	return po
 }
 
 func toOrder(po *OrderPO) *biz.Order {
-	return &biz.Order{
+	o := &biz.Order{
 		ID:              po.ID,
 		UserID:          po.UserID,
 		BikeNo:          po.BikeNo,
@@ -106,10 +122,19 @@ func toOrder(po *OrderPO) *biz.Order {
 		EndLatitude:     po.EndLatitude,
 		EndLongitude:    po.EndLongitude,
 		StartTime:       po.StartTime,
-		EndTime:         po.EndTime,
 		DurationMinutes: po.DurationMinutes,
 		FeeCent:         po.FeeCent,
+		DiscountCent:    po.DiscountCent,
+		UserCouponID:    po.UserCouponID,
+		RideCardID:      po.RideCardID,
+		HandlingFeeCent: po.HandlingFeeCent,
+		PayStatus:       po.PayStatus,
+		PaymentID:       po.PaymentID,
 	}
+	if po.EndTime != nil {
+		o.EndTime = *po.EndTime
+	}
+	return o
 }
 
 func (r *orderRepository) Save(ctx context.Context, o *biz.Order) error {
@@ -128,12 +153,18 @@ func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
 	return r.data.db.WithContext(ctx).Model(&OrderPO{}).
 		Where("id = ?", o.ID).
 		Updates(map[string]interface{}{
-			"status":           o.Status,
-			"end_latitude":     o.EndLatitude,
-			"end_longitude":    o.EndLongitude,
-			"end_time":         o.EndTime,
-			"duration_minutes": o.DurationMinutes,
-			"fee_cent":         o.FeeCent,
+			"status":            o.Status,
+			"end_latitude":      o.EndLatitude,
+			"end_longitude":     o.EndLongitude,
+			"end_time":          o.EndTime,
+			"duration_minutes":  o.DurationMinutes,
+			"fee_cent":          o.FeeCent,
+			"discount_cent":     o.DiscountCent,
+			"user_coupon_id":    o.UserCouponID,
+			"ride_card_id":      o.RideCardID,
+			"handling_fee_cent": o.HandlingFeeCent,
+			"pay_status":        o.PayStatus,
+			"payment_id":        o.PaymentID,
 		}).Error
 }
 
@@ -156,4 +187,35 @@ func (r *orderRepository) ListByUser(ctx context.Context, userID int64, offset, 
 		out = append(out, toOrder(&pos[i]))
 	}
 	return out, total, nil
+}
+
+// ListStaleRiding 超时未还的骑行中订单（自动结算清扫用）
+func (r *orderRepository) ListStaleRiding(ctx context.Context, before time.Time, limit int) ([]*biz.Order, error) {
+	var pos []OrderPO
+	if err := r.data.db.WithContext(ctx).
+		Where("status = ? AND start_time < ?", biz.OrderStatusRiding, before).
+		Order("start_time ASC").Limit(limit).
+		Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.Order, 0, len(pos))
+	for i := range pos {
+		out = append(out, toOrder(&pos[i]))
+	}
+	return out, nil
+}
+
+// FindActiveByBikeNo 车辆的骑行中订单（bike-service MQTT 守卫用）；无则返回 nil
+func (r *orderRepository) FindActiveByBikeNo(ctx context.Context, bikeNo string) (*biz.Order, error) {
+	var po OrderPO
+	err := r.data.db.WithContext(ctx).
+		Where("status = ? AND bike_no = ?", biz.OrderStatusRiding, bikeNo).
+		Order("start_time DESC").First(&po).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return toOrder(&po), nil
 }

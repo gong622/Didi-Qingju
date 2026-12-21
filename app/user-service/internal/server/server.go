@@ -69,7 +69,7 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 	}
 	skip := func(ctx context.Context, operation string) bool {
 		switch operation {
-		case "/user.v1.AuthService/Register", "/user.v1.AuthService/Login":
+		case "/user.v1.AuthService/Register", "/user.v1.AuthService/Login", "/user.v1.AuthService/WxLogin":
 			return true
 		default:
 			return false

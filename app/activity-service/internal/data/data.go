@@ -61,8 +61,12 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&CouponPO{}, &UserCouponPO{}); err != nil {
-		return nil, func() {}, fmt.Errorf("auto migrate coupons: %w", err)
+	if err := db.AutoMigrate(&CouponPO{}, &UserCouponPO{},
+		&RideCardProductPO{}, &CardOrderPO{}, &UserRideCardPO{}); err != nil {
+		return nil, func() {}, fmt.Errorf("auto migrate activity tables: %w", err)
+	}
+	if err := seedRideCardProducts(db); err != nil {
+		return nil, func() {}, fmt.Errorf("seed ride card products: %w", err)
 	}
 	cleanup := func() {
 		if sqlDB, err := db.DB(); err == nil {
@@ -153,6 +157,31 @@ func (r *activityRepository) SaveUserCoupon(ctx context.Context, uc *biz.UserCou
 		Status:   uc.Status,
 		ExpireAt: uc.ExpireAt,
 	}).Error
+}
+
+func (r *activityRepository) FindUserCoupon(ctx context.Context, id int64) (*biz.UserCoupon, error) {
+	var po UserCouponPO
+	if err := r.data.db.WithContext(ctx).First(&po, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &biz.UserCoupon{
+		ID:       po.ID,
+		CouponID: po.CouponID,
+		UserID:   po.UserID,
+		Status:   po.Status,
+		ExpireAt: po.ExpireAt,
+	}, nil
+}
+
+// MarkUserCouponUsed 原子核销（WHERE status=0 未使用），返回 false 表示已被使用或不属于该用户
+func (r *activityRepository) MarkUserCouponUsed(ctx context.Context, id, userID int64) (bool, error) {
+	res := r.data.db.WithContext(ctx).Model(&UserCouponPO{}).
+		Where("id = ? AND user_id = ? AND status = ?", id, userID, biz.UserCouponStatusUnused).
+		UpdateColumn("status", biz.UserCouponStatusUsed)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *activityRepository) ListUserCoupons(ctx context.Context, userID int64, offset, limit int) ([]*biz.UserCoupon, int64, error) {

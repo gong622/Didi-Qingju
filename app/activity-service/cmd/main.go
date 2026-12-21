@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"qingju-bike/app/activity-service/internal/data"
 	"qingju-bike/app/activity-service/internal/server"
 	"qingju-bike/app/activity-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -48,6 +50,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
@@ -67,8 +70,21 @@ func main() {
 	}
 	defer cleanup()
 
+	// 服务间 gRPC 依赖：购卡经 payment-service 建支付单（地址为空时降级为购卡报错）
+	ctx := context.Background()
+	var paymentAddr string
+	if bc.Clients != nil {
+		paymentAddr = bc.Clients.PaymentAddr
+	}
+	paymentClient, paymentCleanup, err := data.NewPaymentClient(ctx, paymentAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer paymentCleanup()
+
 	useCase := biz.NewActivityUseCase(data.NewActivityRepo(dataLayer), logger)
-	svc := service.NewActivityService(useCase)
+	rideCardUC := biz.NewRideCardUseCase(data.NewRideCardRepo(dataLayer), paymentClient, logger)
+	svc := service.NewActivityService(useCase, rideCardUC)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)

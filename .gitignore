@@ -42,3 +42,10 @@ go.work.sum
 bin/
 logs/
 *.log
+
+# IDE 本地数据 / 微信开发者工具私有配置
+.codebuddy/
+miniapp/project.private.config.json
+
+# 本地任务记录（功能学习记录 / 任务进度记录，不入库）
+.notes/

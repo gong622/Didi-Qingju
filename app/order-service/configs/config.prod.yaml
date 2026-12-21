@@ -12,3 +12,8 @@ data:
 
 auth:
   secret: ""
+
+clients:
+  bike_addr: "bike-service:9101"
+  payment_addr: "payment-service:9103"
+  activity_addr: "activity-service:9106"

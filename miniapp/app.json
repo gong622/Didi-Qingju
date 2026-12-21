@@ -1,26 +1,53 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/riding/riding",
+    "pages/settle/settle",
     "pages/scan/scan",
     "pages/order/order",
-    "pages/me/me"
+    "pages/me/me",
+    "pages/track/track",
+    "pages/report/report",
+    "pages/coupon/coupon",
+    "pages/ride-card/ride-card"
   ],
   "window": {
     "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#0abf53",
+    "navigationBarBackgroundColor": "#00e6cc",
     "navigationBarTitleText": "青桔骑行",
     "navigationBarTextStyle": "white"
   },
   "tabBar": {
     "color": "#999999",
-    "selectedColor": "#0abf53",
+    "selectedColor": "#00e6cc",
     "backgroundColor": "#ffffff",
     "list": [
-      { "pagePath": "pages/index/index", "text": "首页" },
-      { "pagePath": "pages/order/order", "text": "订单" },
-      { "pagePath": "pages/me/me", "text": "我的" }
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页",
+        "iconPath": "images/tab-home.png",
+        "selectedIconPath": "images/tab-home-active.png"
+      },
+      {
+        "pagePath": "pages/ride-card/ride-card",
+        "text": "骑行卡",
+        "iconPath": "images/tab-ride-card.png",
+        "selectedIconPath": "images/tab-ride-card-active.png"
+      },
+      {
+        "pagePath": "pages/me/me",
+        "text": "我的",
+        "iconPath": "images/tab-me.png",
+        "selectedIconPath": "images/tab-me-active.png"
+      }
     ]
   },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于记录骑行轨迹、展示附近车辆与定位还车"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation"],
   "style": "v2",
   "sitemapLocation": "sitemap.json"
 }

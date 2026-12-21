@@ -1,0 +1,95 @@
+<view class="page-riding">
+  <!-- 地图卡片：定位状态 + 还车点 + 运营区提示 -->
+  <view class="map-card">
+    <map
+      id="map"
+      class="map"
+      latitude="{{latitude}}"
+      longitude="{{longitude}}"
+      scale="{{scale}}"
+      markers="{{markers}}"
+      circles="{{circles}}"
+      show-location
+    />
+    <view class="loc-badge">{{locateText}}</view>
+    <view class="map-banner" wx:if="{{bannerText}}">⚠ {{bannerText}}</view>
+  </view>
+
+  <!-- 车辆行 + 计费规则入口 -->
+  <view class="bike-row">
+    <view class="bike-no">车辆 {{bikeNo}}</view>
+    <view class="price-link" bindtap="showPricing">计费规则 ›</view>
+  </view>
+
+  <!-- 计时 + 预估 -->
+  <view class="meter-row">
+    <view class="duration">{{durationText}}</view>
+    <view class="fee-col">
+      <view class="fee-line">预估 ¥{{feeText}}</view>
+      <view class="fee-sub">已含起步价 ¥{{baseText}}/{{baseMinText}}min</view>
+      <view class="fee-sub coupon-line" wx:if="{{payText}}">选券后预估 ¥{{payText}}</view>
+    </view>
+  </view>
+
+  <!-- 最近还车点卡片 -->
+  <view class="park-card" wx:if="{{nearestPark}}">
+    <view class="park-head">
+      <view class="p-badge">P</view>
+      <view class="park-title">最近还车点 · {{nearestPark.name}}</view>
+    </view>
+    <view class="park-sub">距您{{nearestPark.distText}}，预计 {{nearestPark.walkMin}} 分钟到达</view>
+    <button class="park-nav-btn" size="mini" bindtap="navNearest">→ 导航去 P 点</button>
+  </view>
+
+  <!-- 选券（还车结算时抵扣） -->
+  <view class="coupon-box" wx:if="{{coupons.length > 0}}">
+    <view class="coupon-title">选择优惠券（还车结算时抵扣）</view>
+    <view
+      class="coupon-item {{selectedCouponId === item.userCouponId ? 'active' : ''}} {{item.disabled ? 'disabled' : ''}}"
+      wx:for="{{coupons}}"
+      wx:key="userCouponId"
+      data-user-coupon-id="{{item.userCouponId}}"
+      bindtap="onCouponTap">
+      <view class="c-amount">¥{{item.amountText}}</view>
+      <view class="c-info">
+        <view class="c-name">{{item.title}}</view>
+        <view class="c-cond">{{item.disabled ? '面额高于当前费用，暂不可用' : item.thresholdText}}</view>
+      </view>
+      <view class="c-check">{{item.disabled ? '不可用' : (selectedCouponId === item.userCouponId ? '✓ 已选' : '选用')}}</view>
+    </view>
+  </view>
+
+  <!-- 还车主操作 -->
+  <button class="finish-btn" bindtap="onFinishTap" disabled="{{finishing}}">我要还车（进入 P 点 50m 内可还）</button>
+  <view class="finish-note">不在还车点还车将加收 ¥10 挪车费，请按提示骑行前往</view>
+
+  <!-- 快捷工具 -->
+  <view class="tools-row">
+    <view class="tool" bindtap="onPauseTap"><view class="tool-dot"></view><text>临时停车</text></view>
+    <view class="tool" bindtap="onFindParkTap"><view class="tool-dot"></view><text>找不到 P 点</text></view>
+    <view class="tool" bindtap="goReport"><view class="tool-dot"></view><text>车辆故障上报</text></view>
+  </view>
+
+  <!-- 底部说明链接 -->
+  <view class="footer-links">
+    <text bindtap="goTrack">查看轨迹</text><text class="sep"> · </text>
+    <text bindtap="onService">客服</text><text class="sep"> · </text>
+    <text bindtap="onInsurance">骑行保险</text><text class="sep"> · </text>
+    <text bindtap="onBillingQ">关锁仍在计费？</text>
+  </view>
+
+  <!-- 计费规则弹窗 -->
+  <view class="mask" wx:if="{{priceVisible}}" catchtap="onPriceClose">
+    <view class="panel" catchtap="onPriceClose">
+      <view class="panel-title">计费规则</view>
+      <scroll-view scroll-y class="panel-body">
+        <view class="section" wx:for="{{priceSections}}" wx:key="title">
+          <view class="section-title">{{item.title}}</view>
+          <text class="section-text">{{item.text}}</text>
+        </view>
+        <view class="panel-tail">以上规则最终解释权以平台公示为准</view>
+      </scroll-view>
+      <button class="panel-btn" bindtap="onPriceClose">我知道了</button>
+    </view>
+  </view>
+</view>

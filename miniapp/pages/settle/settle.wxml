@@ -1,0 +1,94 @@
+<view class="page-settle" wx:if="{{loaded}}">
+  <!-- 顶部结算横幅 -->
+  <view class="hero">
+    <view class="hero-check">✓</view>
+    <view class="hero-amount">¥{{pay}}</view>
+    <view class="hero-sub">本次骑行 {{durationMin}} 分钟<text wx:if="{{carbonText}}"> · 减碳 {{carbonText}}kg</text></view>
+  </view>
+
+  <!-- 费用明细 -->
+  <view class="card">
+    <view class="card-title">费用明细</view>
+    <view class="fee-row" wx:for="{{feeRows}}" wx:key="label">
+      <text class="fee-label">{{item.label}}</text>
+      <text class="fee-value {{item.discount ? 'discount' : ''}}">{{item.value}}</text>
+    </view>
+    <view class="fee-row total">
+      <text class="fee-label">合计</text>
+      <text class="fee-value">¥{{pay}}</text>
+    </view>
+  </view>
+
+  <!-- 骑行卡抵扣（自主选择，与优惠券互斥） -->
+  <view class="card" wx:if="{{showApplyCard && !paid}}">
+    <view class="card-title">骑行卡抵扣</view>
+    <view class="apply-row">
+      <view class="apply-info">
+        <view class="apply-title">{{cardTitle}}<text class="apply-usage">{{cardUsageText}}</text></view>
+        <view class="apply-sub">本次骑行前 2 小时免费，超时按时长费 5 折计费</view>
+      </view>
+      <button class="apply-btn" size="mini" type="primary" bindtap="onApplyCardTap" disabled="{{applying}}">使用</button>
+    </view>
+  </view>
+
+  <!-- 骑行信息 -->
+  <view class="card">
+    <view class="card-title">骑行信息</view>
+    <view class="track-box">
+      <map
+        class="track-map"
+        latitude="{{latitude}}"
+        longitude="{{longitude}}"
+        scale="16"
+        markers="{{markers}}"
+        polyline="{{polyline}}"
+        include-points="{{includePoints}}"
+        enable-zoom="{{false}}"
+        enable-scroll="{{false}}"
+        enable-rotate="{{false}}"
+      />
+      <view class="track-label" wx:if="{{distText}}">骑行轨迹 · {{distText}}</view>
+    </view>
+    <view class="info-row">
+      <text class="k">订单编号</text>
+      <view class="v-copy">
+        <text class="v">{{orderIdText}}</text>
+        <text class="copy" bindtap="onCopy">复制</text>
+      </view>
+    </view>
+    <view class="info-row">
+      <text class="k">车辆编号</text>
+      <text class="v">{{bikeNo}}</text>
+    </view>
+    <view class="info-row">
+      <text class="k">开始时间</text>
+      <text class="v">{{startText}}</text>
+    </view>
+    <view class="info-row">
+      <text class="k">还车地点</text>
+      <text class="v">{{returnLabel || '定位终点（见上图）'}}</text>
+    </view>
+  </view>
+
+  <!-- 支付方式 -->
+  <view class="card">
+    <view class="card-title">支付方式</view>
+    <view class="pay-row">
+      <view class="wx-icon">微</view>
+      <text class="pay-name">微信支付</text>
+      <view class="pay-check" wx:if="{{!paid}}">✓</view>
+      <text class="pay-done" wx:else>已支付</text>
+    </view>
+    <view class="pay-note">演示环境为模拟支付渠道，点击「确认支付」即完成支付</view>
+  </view>
+
+  <!-- 底部支付栏 -->
+  <view class="bottom-bar">
+    <view class="bar-sum">
+      <view class="bar-k">合计</view>
+      <view class="bar-v">¥{{pay}}</view>
+    </view>
+    <button class="bar-btn" wx:if="{{!paid}}" bindtap="onPayTap" disabled="{{paying}}">确认支付</button>
+    <button class="bar-btn done" wx:else bindtap="goOrders">完成</button>
+  </view>
+</view>

@@ -38,6 +38,45 @@ service ActivityService {
       get: "/api/v1/users/{user_id}/coupons"
     };
   }
+
+  // UseCoupon 核销优惠券（结算抵扣；校验归属/状态/有效期/门槛并原子置为已使用）
+  rpc UseCoupon (UseCouponRequest) returns (UseCouponReply) {
+    option (google.api.http) = {
+      post: "/api/v1/user-coupons/{user_coupon_id}/use"
+      body: "*"
+    };
+  }
+
+  // ===== 骑行卡 =====
+  // ListRideCardProducts 骑行卡套餐售卖列表（免 JWT）
+  rpc ListRideCardProducts (ListRideCardProductsRequest) returns (ListRideCardProductsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/ride-cards"
+    };
+  }
+
+  // PurchaseRideCard 购买骑行卡：建购卡单（待支付）并创建支付单，返回 payment_id
+  rpc PurchaseRideCard (PurchaseRideCardRequest) returns (PurchaseRideCardReply) {
+    option (google.api.http) = {
+      post: "/api/v1/ride-cards/{product_id}/purchase"
+      body: "*"
+    };
+  }
+
+  // ListUserRideCards 用户持有的骑行卡
+  rpc ListUserRideCards (ListUserRideCardsRequest) returns (ListUserRideCardsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/users/{user_id}/ride-cards"
+    };
+  }
+
+  // ConfirmCardPaid 购卡支付成功回调（payment-service 经 gRPC 调用，幂等激活骑行卡）
+  rpc ConfirmCardPaid (ConfirmCardPaidRequest) returns (ConfirmCardPaidReply) {
+  }
+
+  // ApplyRideCardBenefit 结算时应用骑行卡权益（order-service 经 gRPC 调用：选卡+算抵扣+原子扣次）
+  rpc ApplyRideCardBenefit (ApplyRideCardBenefitRequest) returns (ApplyRideCardBenefitReply) {
+  }
 }
 
 // Coupon 优惠券模板
@@ -90,4 +129,95 @@ message ListUserCouponsRequest {
 message ListUserCouponsReply {
   repeated UserCoupon coupons = 1;
   common.v1.PageResponse page = 2;
+}
+
+message UseCouponRequest {
+  int64 user_coupon_id = 1;    // 用户券 ID
+  int64 user_id = 2;           // 归属校验（JWT 解出的用户）
+  int64 order_amount_cent = 3; // 订单金额（分），用于门槛校验
+}
+
+message UseCouponReply {
+  UserCoupon user_coupon = 1; // 核销后的用户券（status=已使用）
+  Coupon coupon = 2;          // 券模板（含 amount_cent 抵扣金额）
+}
+
+// ===== 骑行卡 =====
+
+// RideCardProduct 骑行卡套餐
+message RideCardProduct {
+  int64 product_id = 1;
+  string code = 2;                 // 唯一编码：monthly / weekly_count / single
+  string title = 3;                // 30 天畅骑卡 等
+  int64 price_cent = 4;            // 售价（分）
+  int64 original_price_cent = 5;   // 划线原价（分），0 不展示
+  int64 valid_days = 6;            // 购买后有效天数
+  int64 ride_count = 7;            // 可用骑行次数，0=有效期内不限次
+  int64 free_minutes = 8;          // 每次骑行免费时长（分钟）
+  int64 overtime_discount_pct = 9; // 超时费用折扣百分比，50=五折
+  string description = 10;         // 副标题/说明
+  string tag = 11;                 // 角标文案（如「推荐」），空不展示
+  int32 status = 12;               // 0=在售 1=下架
+}
+
+// UserRideCard 用户持有的骑行卡
+message UserRideCard {
+  int64 user_ride_card_id = 1;
+  int64 product_id = 2;
+  string title = 3;
+  int32 status = 4;        // 0=生效 1=次数用尽 2=已过期
+  int64 ride_count = 5;    // 总次数，0=不限次
+  int64 remain_count = 6;  // 剩余次数（不限次卡与 ride_count 相同为 0）
+  int64 start_at = 7;
+  int64 expire_at = 8;
+}
+
+message ListRideCardProductsRequest {
+}
+
+message ListRideCardProductsReply {
+  repeated RideCardProduct products = 1;
+}
+
+message PurchaseRideCardRequest {
+  int64 product_id = 1;
+  int64 user_id = 2; // JWT 解出的用户
+}
+
+message PurchaseRideCardReply {
+  int64 card_order_id = 1;
+  int64 payment_id = 2; // 待支付支付单，前端凭此调 mock confirm
+  int64 amount_cent = 3;
+}
+
+message ListUserRideCardsRequest {
+  int64 user_id = 1;
+}
+
+message ListUserRideCardsReply {
+  repeated UserRideCard cards = 1;
+}
+
+message ConfirmCardPaidRequest {
+  int64 card_order_id = 1;
+  int64 payment_id = 2;
+}
+
+message ConfirmCardPaidReply {
+  bool activated = 1; // 幂等：重复回调返回 false（已激活过）
+}
+
+message ApplyRideCardBenefitRequest {
+  int64 user_id = 1;
+  int64 order_id = 2;      // 骑行订单 ID（日志/审计）
+  int64 minutes = 3;       // 骑行时长（分钟）
+  int64 fee_cent = 4;      // 无卡正常计费金额（分）
+  int64 fee_free_cent = 5; // 免费时长节点的计费金额（分，order 按套餐免费时长计算传入）
+}
+
+message ApplyRideCardBenefitReply {
+  bool applied = 1;             // 是否命中骑行卡权益
+  int64 user_ride_card_id = 2;  // 命中的用户卡 ID
+  string card_title = 3;        // 命中的卡标题
+  int64 discount_cent = 4;      // 抵扣金额（分）
 }

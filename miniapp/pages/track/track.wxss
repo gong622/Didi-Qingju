@@ -1,0 +1,56 @@
+/* 骑行轨迹页 */
+.page-track {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.page-track .map {
+  width: 100%;
+  flex: 1;
+}
+
+.page-track .empty {
+  position: fixed;
+  top: 40%;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  color: #999999;
+  font-size: 28rpx;
+}
+
+.page-track .empty-sub {
+  font-size: 24rpx;
+  color: #bbbbbb;
+}
+
+.page-track .info-card {
+  background: #ffffff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 28rpx 32rpx 40rpx;
+  box-shadow: 0 -2rpx 8rpx rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.page-track .row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 28rpx;
+}
+
+.page-track .label {
+  color: #999999;
+}
+
+.page-track .refresh-btn {
+  margin-top: 12rpx;
+  color: #00e6cc;
+  background: #e0faf7;
+  border-radius: 32rpx;
+}

@@ -12,7 +12,8 @@ data:
     driver: mysql
     source: "root:root123@tcp(127.0.0.1:3306)/qingju_order?charset=utf8mb4&parseTime=True&loc=Local"
     max_open_conns: 20
-    max_idle_conns: 5
+    # 与 max_open_conns 持平，避免高并发下连接被反复回收重建，打爆本机临时端口
+    max_idle_conns: 20
     debug: false
   redis:
     addr: "127.0.0.1:6379"
@@ -24,3 +25,17 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+# 服务间 gRPC 依赖（本地开发地址；k8s 环境在 config.test/prod.yaml 覆盖为服务域名）
+clients:
+  bike_addr: "127.0.0.1:9101"
+  payment_addr: "127.0.0.1:9103"
+  activity_addr: "127.0.0.1:9106"
+
+# 超时骑行订单自动结算：超过 max_ride_minutes 未还车的订单按车辆最后位置强制结算，
+# 释放被锁死的车辆（弃车不还/还车回写失败的自愈）
+auto_settle:
+  enabled: true
+  interval_seconds: 300
+  max_ride_minutes: 720
+  batch_size: 100

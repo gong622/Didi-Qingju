@@ -1,0 +1,119 @@
+// Package test order-service 运营配置化单元测试。
+package test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	v1 "qingju-bike/api/order/v1"
+	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/auth"
+)
+
+// memorySettingsRepo 内存运营配置仓储
+type memorySettingsRepo struct {
+	data map[string]string
+}
+
+func (m *memorySettingsRepo) GetAll(ctx context.Context) (map[string]string, error) {
+	out := make(map[string]string, len(m.data))
+	for k, v := range m.data {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (m *memorySettingsRepo) Save(ctx context.Context, key, value string) error {
+	m.data[key] = value
+	return nil
+}
+
+func adminCtx() context.Context {
+	return auth.WithRole(context.Background(), auth.RoleAdmin)
+}
+
+func TestSettingsRoundTripAndInit(t *testing.T) {
+	repo := &memorySettingsRepo{data: map[string]string{}}
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(repo)
+
+	cfg, err := uc.SetHolidayDates(adminCtx(), []string{"2027-01-01"})
+	if err != nil {
+		t.Fatalf("set holiday dates: %v", err)
+	}
+	if len(cfg.HolidayDates) != 1 || cfg.HolidayDates[0] != "2027-01-01" {
+		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if !biz.IsHolidayRate(timeAt("2027-01-01")) {
+		t.Fatalf("holiday rate not applied in memory")
+	}
+
+	cfg, err = uc.SetForceReturnFee(adminCtx(), 1500)
+	if err != nil {
+		t.Fatalf("set force return fee: %v", err)
+	}
+	if cfg.ForceReturnFeeCent != 1500 || biz.CurrentForceReturnFeeCent() != 1500 {
+		t.Fatalf("force fee not applied: %+v current=%d", cfg, biz.CurrentForceReturnFeeCent())
+	}
+
+	// 新用例（模拟服务重启）从仓储初始化后配置生效
+	defer biz.SetForceReturnFeeCent(biz.ForceReturnFeeCent)
+	defer biz.SetHolidayDates(nil)
+	uc2 := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(repo)
+	if err := uc2.InitSettings(context.Background()); err != nil {
+		t.Fatalf("init settings: %v", err)
+	}
+	if !biz.IsHolidayRate(timeAt("2027-01-01")) {
+		t.Fatalf("holiday rate not restored after init")
+	}
+	if biz.CurrentForceReturnFeeCent() != 1500 {
+		t.Fatalf("force fee not restored after init: %d", biz.CurrentForceReturnFeeCent())
+	}
+}
+
+func TestSettingsRejectNonAdmin(t *testing.T) {
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(&memorySettingsRepo{data: map[string]string{}})
+	if _, err := uc.SetHolidayDates(context.Background(), []string{"2027-01-01"}); err == nil {
+		t.Fatalf("non-admin set holiday dates should be denied")
+	}
+	if _, err := uc.SetForceReturnFee(context.Background(), 1500); err == nil {
+		t.Fatalf("non-admin set force fee should be denied")
+	}
+}
+
+func TestSettingsValidateInput(t *testing.T) {
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(&memorySettingsRepo{data: map[string]string{}})
+	if _, err := uc.SetHolidayDates(adminCtx(), []string{"2027/01/01"}); err == nil {
+		t.Fatalf("invalid date format should be rejected")
+	}
+	if _, err := uc.SetForceReturnFee(adminCtx(), -1); err == nil {
+		t.Fatalf("negative force fee should be rejected")
+	}
+}
+
+func TestSettingsDefaultsWhenNoRepo(t *testing.T) {
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger())
+	cfg, err := uc.GetSettings(adminCtx())
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if cfg.ForceReturnFeeCent != biz.ForceReturnFeeCent || cfg.HolidayDates == nil {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+}
+
+// timeAt 构造东八区时刻
+func timeAt(date string) time.Time {
+	tm, err := time.ParseInLocation("2006-01-02 15:04", date+" 10:00", time.FixedZone("CST", 8*3600))
+	if err != nil {
+		panic(err)
+	}
+	return tm
+}
+
+// 确认生成的 proto 类型可用（编译期校验，避免管理 RPC 字段漏生成）
+var _ = v1.OrderConfig{}

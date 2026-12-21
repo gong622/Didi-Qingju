@@ -1,1 +1,121 @@
-/* 订单页占位样式 */
+/* 订单页 */
+.page-order {
+  padding: 24rpx 32rpx;
+}
+
+.page-order .empty {
+  text-align: center;
+  color: #999999;
+  padding: 80rpx 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  font-size: 28rpx;
+}
+
+.page-order .riding-card {
+  background: #e0faf7;
+  border: 2rpx solid #00e6cc;
+  border-radius: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.page-order .riding-title {
+  color: #00e6cc;
+  font-weight: bold;
+  font-size: 30rpx;
+}
+
+.page-order .riding-sub {
+  color: #999999;
+  font-size: 24rpx;
+  margin-top: 8rpx;
+}
+
+.page-order .riding-arrow {
+  color: #00e6cc;
+  font-size: 40rpx;
+}
+
+.page-order .order-item {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 28rpx 32rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-order .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.page-order .row.sub {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #999999;
+}
+
+.page-order .bike {
+  font-size: 30rpx;
+  font-weight: bold;
+}
+
+.page-order .status {
+  font-size: 24rpx;
+}
+
+.page-order .status-0 {
+  color: #00e6cc;
+}
+
+.page-order .status-1 {
+  color: #666666;
+}
+
+.page-order .status-2 {
+  color: #e64340;
+}
+
+/* 支付状态 */
+.page-order .pay-1 {
+  color: #0abf53;
+}
+
+.page-order .pay-0 {
+  color: #e6a23c;
+}
+
+.page-order .pay-btn {
+  margin: 0;
+  font-size: 24rpx;
+  line-height: 1.6;
+  padding: 0 24rpx;
+}
+
+.page-order .actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.page-order .track-btn {
+  margin: 0;
+  font-size: 24rpx;
+  line-height: 1.6;
+  padding: 0 24rpx;
+  color: #00e6cc;
+  background: #e0faf7;
+}
+
+.page-order .list-footer {
+  text-align: center;
+  color: #999999;
+  font-size: 24rpx;
+  padding: 24rpx 0 40rpx;
+}

@@ -3,6 +3,7 @@ package test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,15 +15,36 @@ type errNotFound struct{}
 func (errNotFound) Error() string { return "not found" }
 
 type memoryLocationRepo struct {
+	mu     sync.Mutex // flush goroutine 与测试主协程并发访问，须加锁（-race 下无锁必报）
 	points []biz.LocationPoint
 }
 
 func (m *memoryLocationRepo) Save(ctx context.Context, p *biz.LocationPoint) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.points = append(m.points, *p)
 	return nil
 }
 
+func (m *memoryLocationRepo) SaveBatch(ctx context.Context, points []*biz.LocationPoint) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range points {
+		m.points = append(m.points, *p)
+	}
+	return nil
+}
+
+// count 返回当前落库点数（加锁快照）
+func (m *memoryLocationRepo) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.points)
+}
+
 func (m *memoryLocationRepo) Latest(ctx context.Context, orderID int64) (*biz.LocationPoint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var found *biz.LocationPoint
 	for i := range m.points {
 		if m.points[i].OrderID == orderID {
@@ -32,14 +54,18 @@ func (m *memoryLocationRepo) Latest(ctx context.Context, orderID int64) (*biz.Lo
 	if found == nil {
 		return nil, errNotFound{}
 	}
-	return found, nil
+	p := *found
+	return &p, nil
 }
 
 func (m *memoryLocationRepo) Track(ctx context.Context, orderID int64, from, to time.Time) ([]*biz.LocationPoint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	out := []*biz.LocationPoint{}
 	for i := range m.points {
 		if m.points[i].OrderID == orderID {
-			out = append(out, &m.points[i])
+			p := m.points[i]
+			out = append(out, &p)
 		}
 	}
 	return out, nil

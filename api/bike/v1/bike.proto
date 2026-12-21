@@ -37,6 +37,91 @@ service BikeService {
       get: "/api/v1/bikes/{bike_no}"
     };
   }
+
+  // ListOperationFences 运营区围栏列表
+  rpc ListOperationFences (ListOperationFencesRequest) returns (ListOperationFencesReply) {
+    option (google.api.http) = {
+      get: "/api/v1/operation/fences"
+    };
+  }
+
+  // ListParkPoints 还车点列表
+  rpc ListParkPoints (ListParkPointsRequest) returns (ListParkPointsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/operation/park-points"
+    };
+  }
+
+  // ValidateLocation 位置校验（运营区内判定 + 还车点判定，供订单服务与前端调用）
+  rpc ValidateLocation (ValidateLocationRequest) returns (ValidateLocationReply) {
+    option (google.api.http) = {
+      post: "/api/v1/operation/validate"
+      body: "*"
+    };
+  }
+
+  // ===== 以下为管理端接口（需 admin 角色 JWT） =====
+
+  // CreateFence 新建运营区围栏（admin）
+  rpc CreateFence (CreateFenceRequest) returns (OperationFence) {
+    option (google.api.http) = {
+      post: "/api/v1/operation/fences"
+      body: "*"
+    };
+  }
+
+  // UpdateFence 更新围栏（含启停，admin）
+  rpc UpdateFence (UpdateFenceRequest) returns (OperationFence) {
+    option (google.api.http) = {
+      put: "/api/v1/operation/fences/{id}"
+      body: "*"
+    };
+  }
+
+  // DeleteFence 删除围栏（admin）
+  rpc DeleteFence (DeleteFenceRequest) returns (common.v1.Empty) {
+    option (google.api.http) = {
+      delete: "/api/v1/operation/fences/{id}"
+    };
+  }
+
+  // CreateParkPoint 新建还车点（admin）
+  rpc CreateParkPoint (CreateParkPointRequest) returns (ParkPoint) {
+    option (google.api.http) = {
+      post: "/api/v1/operation/park-points"
+      body: "*"
+    };
+  }
+
+  // UpdateParkPoint 更新还车点（含启停，admin）
+  rpc UpdateParkPoint (UpdateParkPointRequest) returns (ParkPoint) {
+    option (google.api.http) = {
+      put: "/api/v1/operation/park-points/{id}"
+      body: "*"
+    };
+  }
+
+  // DeleteParkPoint 删除还车点（admin）
+  rpc DeleteParkPoint (DeleteParkPointRequest) returns (common.v1.Empty) {
+    option (google.api.http) = {
+      delete: "/api/v1/operation/park-points/{id}"
+    };
+  }
+
+  // CreateBike 注册新车辆（admin）
+  rpc CreateBike (CreateBikeRequest) returns (Bike) {
+    option (google.api.http) = {
+      post: "/api/v1/bikes"
+      body: "*"
+    };
+  }
+
+  // ListBikes 车辆全量列表（admin）
+  rpc ListBikes (ListBikesRequest) returns (ListBikesReply) {
+    option (google.api.http) = {
+      get: "/api/v1/bikes"
+    };
+  }
 }
 
 // Bike 车辆实体
@@ -81,4 +166,124 @@ message NearbyBike {
 
 message GetBikeRequest {
   string bike_no = 1;
+}
+
+// OperationFence 运营区围栏
+message OperationFence {
+  int64 id = 1;
+  string name = 2;
+  string fence_type = 3;      // circle / rect
+  double center_latitude = 4;
+  double center_longitude = 5;
+  double radius_m = 6;        // 圆形围栏半径（米）
+  double min_latitude = 7;    // 矩形围栏最小角点
+  double min_longitude = 8;
+  double max_latitude = 9;    // 矩形围栏最大角点
+  double max_longitude = 10;
+  int32 status = 11;
+}
+
+message ListOperationFencesRequest {
+}
+
+message ListOperationFencesReply {
+  repeated OperationFence fences = 1;
+}
+
+// ParkPoint 还车点（P 点）
+message ParkPoint {
+  int64 id = 1;
+  string name = 2;
+  double latitude = 3;
+  double longitude = 4;
+  double radius_m = 5;        // 判定半径（米）
+  int32 status = 6;
+}
+
+message ListParkPointsRequest {
+}
+
+message ListParkPointsReply {
+  repeated ParkPoint points = 1;
+}
+
+message ValidateLocationRequest {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+message ValidateLocationReply {
+  bool in_area = 1;            // 是否在运营区内
+  bool parkable = 2;           // 是否可还车（还车点半径内）
+  string nearest_point_name = 3;   // 最近还车点名称
+  double nearest_dist_m = 4;       // 距最近还车点距离（米）
+}
+
+// ===== 管理端请求 =====
+
+message CreateFenceRequest {
+  string name = 1;
+  string fence_type = 2;      // circle / rect
+  double center_latitude = 3;
+  double center_longitude = 4;
+  double radius_m = 5;
+  double min_latitude = 6;
+  double min_longitude = 7;
+  double max_latitude = 8;
+  double max_longitude = 9;
+}
+
+message UpdateFenceRequest {
+  int64 id = 1;
+  string name = 2;
+  string fence_type = 3;
+  double center_latitude = 4;
+  double center_longitude = 5;
+  double radius_m = 6;
+  double min_latitude = 7;
+  double min_longitude = 8;
+  double max_latitude = 9;
+  double max_longitude = 10;
+  int32 status = 11;          // 0=启用 1=停用
+}
+
+message DeleteFenceRequest {
+  int64 id = 1;
+}
+
+message CreateParkPointRequest {
+  string name = 1;
+  double latitude = 2;
+  double longitude = 3;
+  double radius_m = 4;
+}
+
+message UpdateParkPointRequest {
+  int64 id = 1;
+  string name = 2;
+  double latitude = 3;
+  double longitude = 4;
+  double radius_m = 5;
+  int32 status = 6;           // 0=启用 1=停用
+}
+
+message DeleteParkPointRequest {
+  int64 id = 1;
+}
+
+message CreateBikeRequest {
+  string bike_no = 1;
+  double battery = 2;
+  double latitude = 3;
+  double longitude = 4;
+}
+
+message ListBikesRequest {
+  int32 page_num = 1;   // 默认 1
+  int32 page_size = 2;  // 默认 20
+}
+
+message ListBikesReply {
+  repeated Bike bikes = 1;
+  int64 total = 2;
 }

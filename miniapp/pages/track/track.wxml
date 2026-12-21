@@ -1,0 +1,29 @@
+<view class="page-track">
+  <map
+    class="map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="15"
+    markers="{{markers}}"
+    polyline="{{polyline}}"
+    include-points="{{includePoints}}"
+    show-location
+  />
+
+  <view class="empty" wx:if="{{loaded && pointCount === 0 && !hasFallback}}">
+    <text>暂无轨迹数据</text>
+    <text class="empty-sub">骑行中每 15 秒上报一次位置，稍后再来看</text>
+  </view>
+
+  <view class="empty" wx:if="{{loaded && pointCount === 0 && hasFallback}}">
+    <text>该订单未记录轨迹，已展示起终点位置</text>
+    <text class="empty-sub">骑行时未能获取定位（请在开发者工具开启定位权限后重新骑行验证）</text>
+  </view>
+
+  <view class="info-card" wx:if="{{pointCount > 0}}">
+    <view class="row"><text class="label">订单</text><text>#{{orderId}}</text></view>
+    <view class="row"><text class="label">轨迹点</text><text>{{pointCount}} 个</text></view>
+    <view class="row" wx:if="{{latestTimeText}}"><text class="label">最新上报</text><text>{{latestTimeText}}</text></view>
+    <button size="mini" class="refresh-btn" bindtap="onRefreshTap">刷新轨迹</button>
+  </view>
+</view>

@@ -4,6 +4,7 @@ package test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"qingju-bike/app/activity-service/internal/biz"
 )
@@ -46,6 +47,23 @@ func (m *memoryActivityRepo) SaveUserCoupon(ctx context.Context, uc *biz.UserCou
 	return nil
 }
 
+func (m *memoryActivityRepo) FindUserCoupon(ctx context.Context, id int64) (*biz.UserCoupon, error) {
+	if uc, ok := m.userCoupons[id]; ok {
+		return uc, nil
+	}
+	return nil, errNotFound{}
+}
+
+// MarkUserCouponUsed 模拟 CAS：仅未使用状态可核销
+func (m *memoryActivityRepo) MarkUserCouponUsed(ctx context.Context, id, userID int64) (bool, error) {
+	uc, ok := m.userCoupons[id]
+	if !ok || uc.UserID != userID || uc.Status != biz.UserCouponStatusUnused {
+		return false, nil
+	}
+	uc.Status = biz.UserCouponStatusUsed
+	return true, nil
+}
+
 func (m *memoryActivityRepo) ListUserCoupons(ctx context.Context, userID int64, offset, limit int) ([]*biz.UserCoupon, int64, error) {
 	return nil, 0, nil
 }
@@ -82,5 +100,98 @@ func TestCreateCouponValidation(t *testing.T) {
 	}
 	if _, err := uc.CreateCoupon(context.Background(), "券", 0, 0, 30, 10); err == nil {
 		t.Fatal("expected zero amount to fail")
+	}
+}
+
+func TestUseCoupon(t *testing.T) {
+	repo := &memoryActivityRepo{coupons: map[int64]*biz.Coupon{}, userCoupons: map[int64]*biz.UserCoupon{}}
+	uc := biz.NewActivityUseCase(repo, newTestLogger())
+	ctx := context.Background()
+
+	// 满减券：满 300 分可用，抵 200 分
+	coupon, err := uc.CreateCoupon(ctx, "满3减2", 200, 300, 30, 10)
+	if err != nil {
+		t.Fatalf("create coupon: %v", err)
+	}
+	ucn, err := uc.ClaimCoupon(ctx, coupon.ID, 1)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+
+	// 门槛不足
+	if _, _, err := uc.UseCoupon(ctx, ucn.ID, 1, 100); err == nil {
+		t.Fatal("expected threshold check to fail")
+	}
+
+	// 他人使用（归属校验）
+	if _, _, err := uc.UseCoupon(ctx, ucn.ID, 2, 500); err == nil {
+		t.Fatal("expected ownership check to fail")
+	}
+
+	// 正常核销
+	used, tpl, err := uc.UseCoupon(ctx, ucn.ID, 1, 500)
+	if err != nil {
+		t.Fatalf("use coupon: %v", err)
+	}
+	if used.Status != biz.UserCouponStatusUsed {
+		t.Fatalf("status = %d, want used", used.Status)
+	}
+	if tpl.AmountCent != 200 {
+		t.Fatalf("amount = %d, want 200", tpl.AmountCent)
+	}
+
+	// 重复核销（并发防护）
+	if _, _, err := uc.UseCoupon(ctx, ucn.ID, 1, 500); err == nil {
+		t.Fatal("expected double use to fail")
+	}
+}
+
+func TestUseExpiredCoupon(t *testing.T) {
+	repo := &memoryActivityRepo{coupons: map[int64]*biz.Coupon{}, userCoupons: map[int64]*biz.UserCoupon{}}
+	uc := biz.NewActivityUseCase(repo, newTestLogger())
+	ctx := context.Background()
+
+	repo.coupons[9] = &biz.Coupon{ID: 9, Title: "过期券", AmountCent: 100, ThresholdCent: 0, ValidDays: 30, Stock: 10}
+	repo.userCoupons[9] = &biz.UserCoupon{ID: 9, CouponID: 9, UserID: 1, Status: biz.UserCouponStatusUnused,
+		ExpireAt: time.Now().Add(-time.Hour)}
+
+	if _, _, err := uc.UseCoupon(ctx, 9, 1, 500); err == nil {
+		t.Fatal("expected expired coupon to fail")
+	}
+}
+
+func TestUseCouponAmountExceedsOrderAmount(t *testing.T) {
+	repo := &memoryActivityRepo{coupons: map[int64]*biz.Coupon{}, userCoupons: map[int64]*biz.UserCoupon{}}
+	uc := biz.NewActivityUseCase(repo, newTestLogger())
+	ctx := context.Background()
+
+	// 10 元无门槛券，订单仅 150 分（1.5 元）：面额超过订单金额应拒绝
+	big, err := uc.CreateCoupon(ctx, "10元无门槛券", 1000, 0, 7, 10)
+	if err != nil {
+		t.Fatalf("create big coupon: %v", err)
+	}
+	bigUcn, err := uc.ClaimCoupon(ctx, big.ID, 1)
+	if err != nil {
+		t.Fatalf("claim big coupon: %v", err)
+	}
+	if _, _, err := uc.UseCoupon(ctx, bigUcn.ID, 1, 150); err == nil {
+		t.Fatal("expected coupon amount exceeding order amount to fail")
+	}
+	// 被拒的券不能被误置为已使用
+	if repo.userCoupons[bigUcn.ID].Status != biz.UserCouponStatusUnused {
+		t.Fatal("rejected coupon must stay unused")
+	}
+
+	// 边界：面额等于订单金额（1.5 元券 vs 1.5 元订单）可正常核销
+	eq, err := uc.CreateCoupon(ctx, "1.5元无门槛券", 150, 0, 7, 10)
+	if err != nil {
+		t.Fatalf("create equal coupon: %v", err)
+	}
+	eqUcn, err := uc.ClaimCoupon(ctx, eq.ID, 1)
+	if err != nil {
+		t.Fatalf("claim equal coupon: %v", err)
+	}
+	if _, _, err := uc.UseCoupon(ctx, eqUcn.ID, 1, 150); err != nil {
+		t.Fatalf("coupon amount equal to order amount should pass: %v", err)
 	}
 }

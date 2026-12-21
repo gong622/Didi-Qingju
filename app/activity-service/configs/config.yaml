@@ -12,7 +12,8 @@ data:
     driver: mysql
     source: "root:root123@tcp(127.0.0.1:3306)/qingju_activity?charset=utf8mb4&parseTime=True&loc=Local"
     max_open_conns: 20
-    max_idle_conns: 5
+    # 与 max_open_conns 持平，避免高并发下连接被反复回收重建，打爆本机临时端口
+    max_idle_conns: 20
     debug: false
   redis:
     addr: "127.0.0.1:6379"
@@ -24,3 +25,6 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+clients:
+  payment_addr: "127.0.0.1:9103" # payment-service gRPC（为空则购卡不可用）

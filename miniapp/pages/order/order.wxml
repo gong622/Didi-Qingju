@@ -1,4 +1,56 @@
-<view class="container">
-  <view class="title">我的订单</view>
-  <view class="placeholder">占位页：订单列表待接入</view>
+<view class="page-order">
+  <view class="empty" wx:if="{{!logged}}">
+    <text>尚未登录</text>
+    <button type="primary" size="mini" bindtap="goLogin">去登录</button>
+  </view>
+
+  <block wx:else>
+    <view class="riding-card" wx:if="{{riding}}" bindtap="goRiding">
+      <view class="riding-left">
+        <view class="riding-title">骑行中 · {{riding.bikeNo}}</view>
+        <view class="riding-sub">点击继续查看骑行状态</view>
+      </view>
+      <view class="riding-arrow">›</view>
+    </view>
+
+    <view class="empty" wx:if="{{orders.length === 0 && !riding}}">
+      <text>暂无订单，去扫一辆车吧</text>
+    </view>
+
+    <view class="order-item" wx:for="{{orders}}" wx:key="orderId" data-order-id="{{item.orderId}}" data-status="{{item.status}}" bindtap="onOrderTap">
+      <view class="row">
+        <text class="bike">{{item.bikeNo}}</text>
+        <text class="status status-{{item.status}}">{{item.statusText}}</text>
+      </view>
+      <view class="row sub">
+        <text>{{item.startTimeText}}</text>
+        <text wx:if="{{item.status === 1}}">骑行 {{item.duration}} 分钟 · 实付 ¥{{item.pay}}<text wx:if="{{item.handling > 0}}">（含挪车费 ¥{{item.handling / 100}}）</text><text wx:if="{{item.discount > 0}}">（原价 ¥{{item.fee}}，券抵 ¥{{item.discount / 100}}）</text></text>
+      </view>
+      <view class="row sub" wx:if="{{item.status === 1}}">
+        <text class="pay-{{item.payStatus}}">{{item.payText}}</text>
+        <view class="actions">
+          <button
+            wx:if="{{item.payStatus === 0}}"
+            class="pay-btn"
+            type="warn"
+            size="mini"
+            data-order-id="{{item.orderId}}"
+            data-payment-id="{{item.paymentId}}"
+            catchtap="onPayTap">立即支付</button>
+          <button
+            wx:if="{{item.trackable}}"
+            class="track-btn"
+            size="mini"
+            data-order-id="{{item.orderId}}"
+            catchtap="goTrack">轨迹</button>
+        </view>
+      </view>
+    </view>
+
+    <view class="list-footer" wx:if="{{orders.length > 0}}">
+      <text wx:if="{{loadingMore}}">加载中…</text>
+      <text wx:elif="{{hasMore}}">上拉加载更多</text>
+      <text wx:else>没有更多了</text>
+    </view>
+  </block>
 </view>

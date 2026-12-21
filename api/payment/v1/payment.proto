@@ -30,6 +30,15 @@ service PaymentService {
       body: "*"
     };
   }
+
+  // MockConfirmPayment 模拟支付渠道回调：mock 渠道支付单由待支付置为成功，
+  // 成功后经 gRPC 回调 order-service 回写订单支付状态（真实渠道接入后由回调层替代）
+  rpc MockConfirmPayment (MockConfirmPaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/api/v1/payments/{payment_id}/mock/confirm"
+      body: "*"
+    };
+  }
 }
 
 // Payment 支付单实体
@@ -43,6 +52,7 @@ message Payment {
   string transaction_id = 7; // 渠道流水号
   int64 created_at = 8;
   int64 paid_at = 9;
+  string biz_type = 10;   // 业务类型：order=骑行订单 ride_card=购卡支付（空按 order 兼容）
 }
 
 message CreatePaymentRequest {
@@ -50,6 +60,7 @@ message CreatePaymentRequest {
   int64 user_id = 2;
   string channel = 3;
   int64 amount_cent = 4;
+  string biz_type = 5;    // 业务类型，决定支付成功后的回调目标（空=order）
 }
 
 message CreatePaymentReply {
@@ -65,4 +76,8 @@ message RefundRequest {
   int64 payment_id = 1;
   int64 refund_amount_cent = 2;
   string reason = 3;
+}
+
+message MockConfirmPaymentRequest {
+  int64 payment_id = 1;
 }

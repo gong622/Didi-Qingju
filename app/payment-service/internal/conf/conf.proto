@@ -9,6 +9,16 @@ message Bootstrap {
   Server server = 1;
   Data data = 2;
   Auth auth = 3;
+  Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写）
+}
+
+// Clients 服务间 gRPC 依赖地址
+message Clients {
+  string bike_addr = 1;     // bike-service gRPC
+  string order_addr = 2;    // order-service gRPC
+  string payment_addr = 3;  // payment-service gRPC
+  string user_addr = 4;     // user-service gRPC
+  string activity_addr = 5; // activity-service gRPC（购卡支付成功回调激活骑行卡）
 }
 
 message Server {

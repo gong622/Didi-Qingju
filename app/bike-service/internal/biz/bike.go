@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2/log"
 
+	"qingju-bike/pkg/auth"
 	"qingju-bike/pkg/errors"
 	"qingju-bike/pkg/idgen"
 )
@@ -43,20 +44,33 @@ type BikeRepo interface {
 	Save(ctx context.Context, b *Bike) error
 	FindByNo(ctx context.Context, bikeNo string) (*Bike, error)
 	UpdateStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
+	List(ctx context.Context, offset, limit int) ([]*Bike, int64, error)
 	GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error
 	GeoRemove(ctx context.Context, bikeNo string) error
 	GeoNearby(ctx context.Context, lat, lng, radiusKm float64, limit int) ([]NearbyBike, error)
 }
 
+// OrderClient order-service 客户端接口（data 层实现；nil 表示未配置，守卫退化为本地规则）
+type OrderClient interface {
+	// HasActiveOrder 查询车辆是否存在骑行中订单
+	HasActiveOrder(ctx context.Context, bikeNo string) (bool, error)
+}
+
 // BikeUseCase 车辆用例
 type BikeUseCase struct {
-	repo BikeRepo
-	log  *log.Helper
+	repo  BikeRepo
+	order OrderClient // 可为 nil（弱依赖，经 AttachOrderClient 注入）
+	log   *log.Helper
 }
 
 // NewBikeUseCase 构造用例
 func NewBikeUseCase(repo BikeRepo, logger log.Logger) *BikeUseCase {
 	return &BikeUseCase{repo: repo, log: log.NewHelper(log.With(logger, "module", "biz/bike"))}
+}
+
+// AttachOrderClient 注入 order-service 客户端（可选，MQTT 守卫严格校验用）
+func (uc *BikeUseCase) AttachOrderClient(c OrderClient) {
+	uc.order = c
 }
 
 // Scan 扫码查询车辆
@@ -71,7 +85,7 @@ func (uc *BikeUseCase) Scan(ctx context.Context, bikeNo string) (*Bike, error) {
 	return b, nil
 }
 
-// ReportStatus 上报车辆状态并刷新 GEO 坐标
+// ReportStatus 上报车辆状态并刷新 GEO 坐标（gRPC 入口：order-service 下单/还车、管理端共用，不做状态守卫）
 func (uc *BikeUseCase) ReportStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error {
 	if _, err := uc.repo.FindByNo(ctx, bikeNo); err != nil {
 		return errors.BikeNotFound("bike %s", bikeNo)
@@ -85,6 +99,36 @@ func (uc *BikeUseCase) ReportStatus(ctx context.Context, bikeNo string, status i
 		}
 	}
 	return nil
+}
+
+// ReportLockStatus 车锁 MQTT 上报入口（data/mqtt_consumer 专用）。
+// 守卫：车辆空闲时，锁上报的「骑行中」须经 order-service 确认存在骑行中订单才放行
+// （覆盖下单后 gRPC 回写车辆状态失败的自愈）；未配置 order-service、查询失败或无订单
+// 时拒绝写入并记日志，避免无订单上报把车锁死、导致扫码用车提示「车辆当前不可骑（状态 1）」
+// （2026-12-19 QJ0001 事故）。骑行中→其他状态放行（还车/故障上报不应被拦截）。
+func (uc *BikeUseCase) ReportLockStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error {
+	b, err := uc.repo.FindByNo(ctx, bikeNo)
+	if err != nil {
+		return errors.BikeNotFound("bike %s", bikeNo)
+	}
+	if status == StatusRiding && b.Status != StatusRiding && !uc.allowLockRidingStart(ctx, bikeNo) {
+		uc.log.WithContext(ctx).Warnf("lock report riding rejected, bike %s status=%d (no active order)", bikeNo, b.Status)
+		return nil
+	}
+	return uc.ReportStatus(ctx, bikeNo, status, lat, lng)
+}
+
+// allowLockRidingStart 空闲车辆被锁上报置为骑行中的准许判断（fail-safe：查不到订单一律拒绝）
+func (uc *BikeUseCase) allowLockRidingStart(ctx context.Context, bikeNo string) bool {
+	if uc.order == nil {
+		return false
+	}
+	active, err := uc.order.HasActiveOrder(ctx, bikeNo)
+	if err != nil {
+		uc.log.WithContext(ctx).Warnf("check active order bike %s: %v", bikeNo, err)
+		return false
+	}
+	return active
 }
 
 // Nearby 查询附近车辆
@@ -122,4 +166,18 @@ func (uc *BikeUseCase) Create(ctx context.Context, bikeNo string, battery float6
 		_ = uc.repo.GeoUpsert(ctx, bikeNo, lat, lng)
 	}
 	return b, nil
+}
+
+// ListBikes 管理端车辆全量分页列表（admin）
+func (uc *BikeUseCase) ListBikes(ctx context.Context, pageNum, pageSize int) ([]*Bike, int64, error) {
+	if !auth.IsAdmin(ctx) {
+		return nil, 0, auth.PermissionDeniedErr()
+	}
+	if pageNum <= 0 {
+		pageNum = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	return uc.repo.List(ctx, (pageNum-1)*pageSize, pageSize)
 }

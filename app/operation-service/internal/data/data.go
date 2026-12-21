@@ -122,10 +122,13 @@ func (r *workOrderRepository) Update(ctx context.Context, w *biz.WorkOrder) erro
 		}).Error
 }
 
-func (r *workOrderRepository) List(ctx context.Context, status int32, offset, limit int) ([]*biz.WorkOrder, int64, error) {
+func (r *workOrderRepository) List(ctx context.Context, status int32, reporterID int64, offset, limit int) ([]*biz.WorkOrder, int64, error) {
 	q := r.data.db.WithContext(ctx).Model(&WorkOrderPO{})
 	if status >= 0 {
 		q = q.Where("status = ?", status)
+	}
+	if reporterID > 0 {
+		q = q.Where("reporter_id = ?", reporterID)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

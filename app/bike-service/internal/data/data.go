@@ -58,7 +58,7 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if err := db.AutoMigrate(&BikePO{}); err != nil {
+	if err := db.AutoMigrate(&BikePO{}, &OperationFencePO{}, &ParkPointPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate bikes: %w", err)
 	}
 	cleanup := func() {
@@ -86,6 +86,9 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 			}
 		}
 	}
+	// 种子与 GEO 对账放在 Redis 连接建立之后，保证 GeoUpsert 生效
+	seedDemoData(context.Background(), d)
+	reconcileGeo(context.Background(), d)
 	return d, cleanup, nil
 }
 
@@ -148,6 +151,25 @@ func (r *bikeRepository) UpdateStatus(ctx context.Context, bikeNo string, status
 	return r.data.db.WithContext(ctx).Model(&BikePO{}).
 		Where("bike_no = ?", bikeNo).
 		Updates(updates).Error
+}
+
+func (r *bikeRepository) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
+	var total int64
+	if err := r.data.db.WithContext(ctx).Model(&BikePO{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var pos []BikePO
+	if err := r.data.db.WithContext(ctx).
+		Order("bike_no ASC").
+		Offset(offset).Limit(limit).
+		Find(&pos).Error; err != nil {
+		return nil, 0, err
+	}
+	out := make([]*biz.Bike, 0, len(pos))
+	for i := range pos {
+		out = append(out, toBike(&pos[i]))
+	}
+	return out, total, nil
 }
 
 func (r *bikeRepository) GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error {

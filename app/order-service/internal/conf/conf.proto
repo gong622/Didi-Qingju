@@ -9,6 +9,25 @@ message Bootstrap {
   Server server = 1;
   Data data = 2;
   Auth auth = 3;
+  Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写）
+  AutoSettle auto_settle = 5; // 超时骑行订单自动结算（缺省不启用）
+}
+
+// AutoSettle 超时骑行订单自动结算
+message AutoSettle {
+  bool enabled = 1;          // 是否启用
+  int32 interval_seconds = 2;  // 扫描间隔（秒），默认 300
+  int32 max_ride_minutes = 3;  // 骑行时长上限（分钟），超过即自动结算，默认 720
+  int32 batch_size = 4;        // 单轮最多结算订单数，默认 100
+}
+
+// Clients 服务间 gRPC 依赖地址
+message Clients {
+  string bike_addr = 1;     // bike-service gRPC
+  string order_addr = 2;    // order-service gRPC
+  string payment_addr = 3;  // payment-service gRPC
+  string user_addr = 4;     // user-service gRPC
+  string activity_addr = 5; // activity-service gRPC
 }
 
 message Server {

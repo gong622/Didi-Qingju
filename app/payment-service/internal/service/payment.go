@@ -29,6 +29,7 @@ func toPaymentPB(p *biz.Payment) *v1.Payment {
 		AmountCent:    p.AmountCent,
 		Status:        p.Status,
 		TransactionId: p.TransactionID,
+		BizType:       p.BizType,
 		CreatedAt:     p.CreatedAt.Unix(),
 		PaidAt:        p.PaidAt.Unix(),
 	}
@@ -36,7 +37,7 @@ func toPaymentPB(p *biz.Payment) *v1.Payment {
 
 // CreatePayment 创建支付单
 func (s *PaymentService) CreatePayment(ctx context.Context, req *v1.CreatePaymentRequest) (*v1.CreatePaymentReply, error) {
-	p, params, err := s.uc.Create(ctx, req.OrderId, req.UserId, req.Channel, req.AmountCent)
+	p, params, err := s.uc.Create(ctx, req.OrderId, req.UserId, req.Channel, req.BizType, req.AmountCent)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +59,15 @@ func (s *PaymentService) QueryPayment(ctx context.Context, req *v1.QueryPaymentR
 // Refund 退款
 func (s *PaymentService) Refund(ctx context.Context, req *v1.RefundRequest) (*v1.Payment, error) {
 	p, err := s.uc.Refund(ctx, req.PaymentId, req.RefundAmountCent, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return toPaymentPB(p), nil
+}
+
+// MockConfirmPayment 模拟渠道回调：mock 支付单置为已支付并回调订单服务
+func (s *PaymentService) MockConfirmPayment(ctx context.Context, req *v1.MockConfirmPaymentRequest) (*v1.Payment, error) {
+	p, err := s.uc.MockConfirm(ctx, req.PaymentId)
 	if err != nil {
 		return nil, err
 	}

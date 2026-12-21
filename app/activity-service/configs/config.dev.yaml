@@ -1,4 +1,5 @@
 # activity-service 开发环境增量覆盖
+# 压测发现 dev 下 SQL debug 会把逐请求日志放大到 GB 级，默认关闭；需要排查 SQL 时临时打开
 data:
   database:
-    debug: true
+    debug: false

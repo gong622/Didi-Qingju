@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"qingju-bike/app/payment-service/internal/data"
 	"qingju-bike/app/payment-service/internal/server"
 	"qingju-bike/app/payment-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -48,6 +50,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
@@ -67,7 +70,25 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), logger)
+	// 服务间 gRPC 依赖：支付成功按业务类型回调 order-service / activity-service（地址为空时降级为仅记日志）
+	ctx := context.Background()
+	var orderAddr, activityAddr string
+	if bc.Clients != nil {
+		orderAddr = bc.Clients.OrderAddr
+		activityAddr = bc.Clients.ActivityAddr
+	}
+	orderClient, orderCleanup, err := data.NewOrderClient(ctx, orderAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer orderCleanup()
+	activityClient, activityCleanup, err := data.NewActivityClient(ctx, activityAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer activityCleanup()
+
+	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, activityClient, logger)
 	svc := service.NewPaymentService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

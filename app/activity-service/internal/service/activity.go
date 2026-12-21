@@ -7,18 +7,20 @@ import (
 	v1 "qingju-bike/api/activity/v1"
 	common "qingju-bike/api/common/v1"
 	"qingju-bike/app/activity-service/internal/biz"
+	pkgauth "qingju-bike/pkg/auth"
 )
 
 // ActivityService 营销服务实现
 type ActivityService struct {
 	v1.UnimplementedActivityServiceServer
 
-	uc *biz.ActivityUseCase
+	uc     *biz.ActivityUseCase
+	rideUC *biz.RideCardUseCase
 }
 
 // NewActivityService 构造营销服务
-func NewActivityService(uc *biz.ActivityUseCase) *ActivityService {
-	return &ActivityService{uc: uc}
+func NewActivityService(uc *biz.ActivityUseCase, rideUC *biz.RideCardUseCase) *ActivityService {
+	return &ActivityService{uc: uc, rideUC: rideUC}
 }
 
 func toCouponPB(c *biz.Coupon) *v1.Coupon {
@@ -108,5 +110,121 @@ func (s *ActivityService) ListUserCoupons(ctx context.Context, req *v1.ListUserC
 	return &v1.ListUserCouponsReply{
 		Coupons: list,
 		Page:    &common.PageResponse{Total: total, PageNum: pageNum, PageSize: pageSize},
+	}, nil
+}
+
+// UseCoupon 核销优惠券（order-service 结算经 gRPC 调用）
+func (s *ActivityService) UseCoupon(ctx context.Context, req *v1.UseCouponRequest) (*v1.UseCouponReply, error) {
+	ucn, coupon, err := s.uc.UseCoupon(ctx, req.UserCouponId, req.UserId, req.OrderAmountCent)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UseCouponReply{
+		UserCoupon: toUserCouponPB(ucn),
+		Coupon:     toCouponPB(coupon),
+	}, nil
+}
+
+func toRideCardProductPB(p *biz.RideCardProduct) *v1.RideCardProduct {
+	return &v1.RideCardProduct{
+		ProductId:           p.ID,
+		Code:                p.Code,
+		Title:               p.Title,
+		PriceCent:           p.PriceCent,
+		OriginalPriceCent:   p.OriginalPriceCent,
+		ValidDays:           p.ValidDays,
+		RideCount:           p.RideCount,
+		FreeMinutes:         p.FreeMinutes,
+		OvertimeDiscountPct: p.OvertimeDiscountPct,
+		Description:         p.Description,
+		Tag:                 p.Tag,
+		Status:              p.Status,
+	}
+}
+
+func toUserRideCardPB(c *biz.UserRideCard) *v1.UserRideCard {
+	title := ""
+	if c.Product != nil {
+		title = c.Product.Title
+	}
+	return &v1.UserRideCard{
+		UserRideCardId: c.ID,
+		ProductId:      c.ProductID,
+		Title:          title,
+		Status:         c.Status,
+		RideCount:      c.RideCount,
+		RemainCount:    c.RemainCount,
+		StartAt:        c.StartAt.Unix(),
+		ExpireAt:       c.ExpireAt.Unix(),
+	}
+}
+
+// ListRideCardProducts 骑行卡套餐售卖列表
+func (s *ActivityService) ListRideCardProducts(ctx context.Context, req *v1.ListRideCardProductsRequest) (*v1.ListRideCardProductsReply, error) {
+	products, err := s.rideUC.ListProducts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*v1.RideCardProduct, 0, len(products))
+	for _, p := range products {
+		list = append(list, toRideCardProductPB(p))
+	}
+	return &v1.ListRideCardProductsReply{Products: list}, nil
+}
+
+// PurchaseRideCard 购买骑行卡（建购卡单+支付单；用户 ID 优先取 JWT，兼容请求体传入）
+func (s *ActivityService) PurchaseRideCard(ctx context.Context, req *v1.PurchaseRideCardRequest) (*v1.PurchaseRideCardReply, error) {
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	co, err := s.rideUC.Purchase(ctx, userID, req.ProductId)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PurchaseRideCardReply{
+		CardOrderId: co.ID,
+		PaymentId:   co.PaymentID,
+		AmountCent:  co.AmountCent,
+	}, nil
+}
+
+// ListUserRideCards 用户持有的骑行卡
+func (s *ActivityService) ListUserRideCards(ctx context.Context, req *v1.ListUserRideCardsRequest) (*v1.ListUserRideCardsReply, error) {
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	cards, err := s.rideUC.ListUserCards(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]*v1.UserRideCard, 0, len(cards))
+	for _, c := range cards {
+		list = append(list, toUserRideCardPB(c))
+	}
+	return &v1.ListUserRideCardsReply{Cards: list}, nil
+}
+
+// ConfirmCardPaid 购卡支付成功回调（payment-service 经 gRPC 调用，幂等激活）
+func (s *ActivityService) ConfirmCardPaid(ctx context.Context, req *v1.ConfirmCardPaidRequest) (*v1.ConfirmCardPaidReply, error) {
+	activated, err := s.rideUC.ConfirmPaid(ctx, req.CardOrderId, req.PaymentId)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ConfirmCardPaidReply{Activated: activated}, nil
+}
+
+// ApplyRideCardBenefit 结算时应用骑行卡权益（order-service 经 gRPC 调用）
+func (s *ActivityService) ApplyRideCardBenefit(ctx context.Context, req *v1.ApplyRideCardBenefitRequest) (*v1.ApplyRideCardBenefitReply, error) {
+	benefit, err := s.rideUC.ApplyBenefit(ctx, req.UserId, req.OrderId, req.Minutes, req.FeeCent, req.FeeFreeCent)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ApplyRideCardBenefitReply{
+		Applied:        benefit.Applied,
+		UserRideCardId: benefit.UserRideCardID,
+		CardTitle:      benefit.CardTitle,
+		DiscountCent:   benefit.DiscountCent,
 	}, nil
 }

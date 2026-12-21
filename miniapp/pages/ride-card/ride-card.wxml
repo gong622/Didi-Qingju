@@ -1,0 +1,58 @@
+<view class="page-ride-card">
+  <view class="empty" wx:if="{{!logged}}">
+    <text>尚未登录</text>
+    <button type="primary" size="mini" bindtap="goLogin">去登录</button>
+  </view>
+
+  <block wx:else>
+    <!-- 权益说明 -->
+    <view class="hero">
+      <view class="hero-title">畅骑更划算</view>
+      <view class="hero-sub">开通骑行卡，每次骑行前 2 小时免费，超时按时长费 5 折计费</view>
+    </view>
+
+    <!-- 我的骑行卡 -->
+    <view class="mine-section" wx:if="{{mine.length > 0}}">
+      <view class="section-title">我的骑行卡</view>
+      <view class="my-card" wx:for="{{mine}}" wx:key="userRideCardId">
+        <view class="my-card-info">
+          <view class="my-card-title">{{item.title}}</view>
+          <view class="my-card-sub">
+            {{item.unlimited ? '不限次使用' : item.countText}} · {{item.expireText}} 前有效
+          </view>
+        </view>
+        <text class="status-text status-{{item.status}}">{{item.statusText}}</text>
+      </view>
+    </view>
+
+    <!-- 套餐列表 -->
+    <view class="section-title">选择套餐</view>
+    <view class="empty-inline" wx:if="{{!loading && products.length === 0}}">暂无可购套餐</view>
+    <view class="product {{selectedId === item.productId ? 'selected' : ''}}"
+      wx:for="{{products}}" wx:key="productId"
+      data-product-id="{{item.productId}}" bindtap="onSelectTap">
+      <view class="tag" wx:if="{{item.tag}}">{{item.tag}}</view>
+      <view class="check">{{selectedId === item.productId ? '✓' : ''}}</view>
+      <view class="p-title">{{item.title}}</view>
+      <view class="p-desc">{{item.desc}}</view>
+      <view class="p-price">
+        <text class="price">¥{{item.priceText}}</text>
+        <text class="original" wx:if="{{item.originalText}}">¥{{item.originalText}}</text>
+      </view>
+    </view>
+
+    <!-- 购买须知 -->
+    <view class="notice">
+      <view class="notice-title">购买须知</view>
+      <view class="notice-item">· 骑行卡自购买之日起生效，不可转赠、不可退款</view>
+      <view class="notice-item">· 单次骑行超过 2 小时后，按正常计费规则的 5 折收取时长费</view>
+      <view class="notice-item">· 与优惠券不可叠加使用，详见《骑行卡服务协议》</view>
+    </view>
+
+    <!-- 底部合计 + 开通 -->
+    <view class="footer">
+      <view class="total">合计 <text class="total-price">¥{{totalText}}</text></view>
+      <button class="buy-btn" bindtap="onBuyTap" disabled="{{paying || products.length === 0}}">立即开通</button>
+    </view>
+  </block>
+</view>

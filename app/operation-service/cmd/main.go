@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"qingju-bike/app/operation-service/internal/data"
 	"qingju-bike/app/operation-service/internal/server"
 	"qingju-bike/app/operation-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -48,6 +50,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
@@ -67,7 +70,16 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewWorkOrderUseCase(data.NewWorkOrderRepo(dataLayer), logger)
+	ctx := context.Background()
+	bikeClient, cleanupBike, err := data.NewBikeStatusClient(ctx, bc.Clients.GetBikeAddr())
+	if err != nil {
+		panic(err)
+	}
+	if cleanupBike != nil {
+		defer cleanupBike()
+	}
+
+	useCase := biz.NewWorkOrderUseCase(data.NewWorkOrderRepo(dataLayer), bikeClient, logger)
 	svc := service.NewOperationService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

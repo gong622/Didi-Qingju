@@ -12,7 +12,8 @@ data:
     driver: mysql
     source: "root:root123@tcp(127.0.0.1:3306)/qingju_location?charset=utf8mb4&parseTime=True&loc=Local"
     max_open_conns: 20
-    max_idle_conns: 5
+    # 与 max_open_conns 持平，避免高并发下连接被反复回收重建，打爆本机临时端口
+    max_idle_conns: 20
     debug: false
   redis:
     addr: "127.0.0.1:6379"
@@ -24,3 +25,15 @@ auth:
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
+
+# 轨迹削峰 Kafka（弱依赖；enable=false 时 Upload 直连进程内批量写入器）
+kafka:
+  enable: false
+  brokers:
+    - "127.0.0.1:9092"
+
+# 轨迹批量写入参数
+batch:
+  buffer_size: 4096
+  flush_size: 100
+  flush_interval_ms: 500

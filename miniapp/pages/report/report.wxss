@@ -1,0 +1,103 @@
+/* 故障上报页 */
+.page-report {
+  padding: 24rpx 32rpx 48rpx;
+}
+
+.page-report .form-card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 32rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-report .form-title {
+  font-size: 32rpx;
+  font-weight: bold;
+  margin-bottom: 24rpx;
+}
+
+.page-report .form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-bottom: 24rpx;
+}
+
+.page-report .label {
+  color: #999999;
+  font-size: 26rpx;
+}
+
+.page-report .input {
+  height: 72rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+}
+
+.page-report .textarea {
+  width: 100%;
+  height: 160rpx;
+  padding: 20rpx 24rpx;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 16rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+}
+
+.page-report .submit-btn {
+  background-color: #00e6cc;
+  border-radius: 44rpx;
+  margin-top: 8rpx;
+}
+
+.page-report .list-title {
+  font-size: 30rpx;
+  font-weight: bold;
+  margin: 40rpx 0 20rpx;
+}
+
+.page-report .empty {
+  text-align: center;
+  color: #999999;
+  font-size: 26rpx;
+  padding: 40rpx 0;
+}
+
+.page-report .report-item {
+  background: #ffffff;
+  border-radius: 16rpx;
+  padding: 24rpx 28rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-report .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.page-report .bike {
+  font-weight: bold;
+  font-size: 28rpx;
+}
+
+.page-report .status-0 { color: #e6a23c; }
+.page-report .status-1 { color: #00e6cc; }
+.page-report .status-2 { color: #0abf53; }
+.page-report .status-3 { color: #999999; }
+
+.page-report .desc {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: #333333;
+}
+
+.page-report .time {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #bbbbbb;
+}

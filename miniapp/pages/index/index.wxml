@@ -1,5 +1,151 @@
-<view class="container">
-  <view class="title">青桔骑行</view>
-  <view class="placeholder">{{hint}}</view>
-  <button type="primary" bindtap="goScan">扫码用车</button>
+<view class="page-index">
+  <!-- 自定义导航栏：品牌纯色，状态栏自适应 -->
+  <view class="nav" style="padding-top: {{statusBarHeight}}px">
+    <view class="nav-bar">
+      <image class="nav-logo" src="/images/logo.png" mode="aspectFit" />
+      <view class="nav-title">青桔骑行</view>
+      <image class="nav-bell" src="/images/icon-bell.png" bindtap="onBellTap" />
+    </view>
+  </view>
+
+  <!-- 地图：运营区围栏常驻，POI 按缩放级别分层 -->
+  <map
+    class="map"
+    id="map"
+    latitude="{{latitude}}"
+    longitude="{{longitude}}"
+    scale="{{scale}}"
+    markers="{{markers}}"
+    circles="{{circles}}"
+    polygons="{{polygons}}"
+    enable-poi="{{poiOn}}"
+    enable-building
+    show-location
+    bindmarkertap="onMarkerTap"
+    bindregionchange="onRegionChange"
+  />
+
+  <!-- 地图右上悬浮控制：重新定位 / 故障上报 -->
+  <view class="map-ctrls" style="top: calc({{statusBarHeight}}px + 100rpx)">
+    <view class="map-ctrl" bindtap="onRelocate" aria-label="重新定位">
+      <image class="map-ctrl-icon" src="/images/icon-locate.png" />
+    </view>
+    <view class="map-ctrl" bindtap="goReport" aria-label="故障上报">
+      <image class="map-ctrl-icon" src="/images/icon-report.png" />
+    </view>
+  </view>
+
+  <!-- 状态提示条（定位 / 运营区 / 网络异常） -->
+  <view
+    class="state-banner {{banner.action ? 'tappable' : ''}}"
+    wx:if="{{banner.text}}"
+    style="top: calc({{statusBarHeight}}px + 100rpx)"
+    bindtap="onBannerTap"
+  >
+    <text>{{banner.text}}</text>
+    <text class="state-banner-go" wx:if="{{banner.action}}">›</text>
+  </view>
+
+  <!-- 底部栈：行程卡 / 决策卡抽屉 + 主按钮 -->
+  <view class="bottom-stack">
+    <!-- 骑行中：行程卡替代决策卡，主按钮切换为继续骑行 -->
+    <view class="ride-card" wx:if="{{orderStatus === 'riding'}}" bindtap="goRiding">
+      <view class="ride-info">
+        <view class="ride-title">正在骑行 · {{rideInfo.bikeNo}}</view>
+        <view class="ride-sub">{{rideInfo.durationText}} · 预估 ¥{{rideInfo.feeText}}</view>
+      </view>
+      <view class="ride-end" catchtap="goRiding">结束行程</view>
+    </view>
+
+    <!-- 决策卡 + 可上拉还车点抽屉 -->
+    <view class="sheet {{sheetOpen ? 'open' : ''}}" wx:else>
+      <view class="sheet-head" bindtap="toggleSheet">
+        <view class="grabber"></view>
+        <view class="decide">
+          <view class="decide-main">{{decide.main}}</view>
+          <view class="decide-sub" wx:if="{{decide.sub}}">{{decide.sub}}</view>
+        </view>
+        <view
+          class="dock-actions" wx:if="{{selectedDock}}"
+          catchtap="onNavSelectedDock"
+        >
+          <view class="dock-nav-btn">导航</view>
+        </view>
+        <view class="sheet-arrow" wx:else>{{sheetOpen ? '▾' : '▴'}}</view>
+      </view>
+      <scroll-view scroll-y class="sheet-body" wx:if="{{sheetOpen}}">
+        <view
+          class="dock-row"
+          wx:for="{{parkList}}"
+          wx:key="latitude"
+          data-idx="{{index}}"
+          bindtap="onParkRowTap"
+        >
+          <view class="dock-info">
+            <view class="dock-name">{{item.name}}</view>
+            <view class="dock-meta">{{item.distText}} · {{item.walkText}}</view>
+          </view>
+          <view class="dock-nav-btn" catchtap="onNavDockTap" data-idx="{{index}}">导航</view>
+        </view>
+        <view class="sheet-empty" wx:if="{{!parkList.length}}">暂无还车点数据</view>
+      </scroll-view>
+
+      <!-- 工具条：3 个入口，统一线性图标 -->
+      <view class="tool-row">
+        <view class="tool" bindtap="goOrders">
+          <image class="tool-icon" src="/images/icon-orders.png" />
+          <view class="tool-text">行程订单</view>
+        </view>
+        <view class="tool" bindtap="showPricing">
+          <image class="tool-icon" src="/images/icon-price.png" />
+          <view class="tool-text">计价规则</view>
+        </view>
+        <view class="tool" bindtap="onService">
+          <image class="tool-icon" src="/images/icon-service.png" />
+          <view class="tool-text">联系客服</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 主按钮：状态机唯一 CTA -->
+    <button class="main-btn {{mainBtn.kind}}" bindtap="onMainBtnTap" disabled="{{mainBtn.disabled}}">
+      <image class="main-btn-icon" src="{{mainBtn.icon}}" wx:if="{{mainBtn.icon}}" />
+      <text>{{mainBtn.text}}</text>
+    </button>
+  </view>
+
+  <!-- 计价规则弹窗 -->
+  <view class="guide-mask" wx:if="{{priceVisible}}" catchtap="onPriceClose">
+    <view class="guide-panel" catchtap="onPriceClose">
+      <view class="guide-title">计价规则</view>
+      <scroll-view scroll-y class="guide-body">
+        <view class="guide-section" wx:for="{{priceSections}}" wx:key="title">
+          <view class="guide-section-title">{{item.title}}</view>
+          <text class="guide-section-text">{{item.text}}</text>
+        </view>
+        <view class="guide-tail">以上规则最终解释权以平台公示为准</view>
+      </scroll-view>
+      <button class="guide-btn" bindtap="onPriceClose">我知道了</button>
+    </view>
+  </view>
+
+  <!-- 骑行必读弹层：仅首次进入，倒计时结束前无法退出 -->
+  <view class="guide-mask" wx:if="{{guideVisible}}" catchtap="onGuideClose">
+    <view class="guide-panel" catchtap="onGuideClose">
+      <view class="guide-title">共享单车骑行必读规则</view>
+      <scroll-view scroll-y class="guide-body">
+        <view class="guide-section" wx:for="{{guideSections}}" wx:key="title">
+          <view class="guide-section-title">{{item.title}}</view>
+          <text class="guide-section-text">{{item.text}}</text>
+        </view>
+        <view class="guide-tail">请仔细阅读以上规则后确认</view>
+      </scroll-view>
+      <button
+        class="guide-btn {{guideCountdown > 0 ? 'waiting' : ''}}"
+        bindtap="onGuideConfirm"
+        disabled="{{guideCountdown > 0}}">
+        {{guideCountdown > 0 ? '阅读中 ' + guideCountdown + 's' : '我已阅读并确认'}}
+      </button>
+    </view>
+  </view>
 </view>

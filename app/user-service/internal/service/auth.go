@@ -49,7 +49,22 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 	if err != nil {
 		return nil, err
 	}
+	return s.issueToken(u)
+}
+
+// WxLogin 微信小程序登录：code 换 openid 并签发 JWT
+func (s *AuthService) WxLogin(ctx context.Context, req *v1.WxLoginRequest) (*v1.LoginReply, error) {
+	u, err := s.uc.WechatLogin(ctx, req.Code)
+	if err != nil {
+		return nil, err
+	}
+	return s.issueToken(u)
+}
+
+// issueToken 签发 JWT
+func (s *AuthService) issueToken(u *biz.User) (*v1.LoginReply, error) {
 	claims := auth.NewClaims(u.ID, u.Nickname, s.authO.Issuer, s.authO.Expire)
+	claims.Role = u.Role
 	token, err := auth.Sign(s.authO, claims)
 	if err != nil {
 		return nil, errors.Internal("sign token: %v", err)
@@ -59,5 +74,6 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 		UserId:    u.ID,
 		Nickname:  u.Nickname,
 		ExpiresAt: claims.ExpiresAt.Unix(),
+		Role:      u.Role,
 	}, nil
 }

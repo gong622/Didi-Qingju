@@ -1,0 +1,46 @@
+<view class="page-coupon">
+  <view class="empty" wx:if="{{!logged}}">
+    <text>尚未登录</text>
+    <button type="primary" size="mini" bindtap="goLogin">去登录</button>
+  </view>
+
+  <block wx:else>
+    <view class="tabs">
+      <view class="tab {{tab === 'available' ? 'active' : ''}}" data-tab="available" bindtap="onTabTap">可领取</view>
+      <view class="tab {{tab === 'mine' ? 'active' : ''}}" data-tab="mine" bindtap="onTabTap">我的券</view>
+    </view>
+    <view class="usage-hint">还车结算时在骑行页选择优惠券即可自动抵扣</view>
+
+    <block wx:if="{{tab === 'available'}}">
+      <view class="empty" wx:if="{{coupons.length === 0}}">暂无可领取的优惠券</view>
+      <view class="coupon" wx:for="{{coupons}}" wx:key="couponId">
+        <view class="amount">
+          <text class="num">¥{{item.amountText}}</text>
+          <text class="threshold">{{item.thresholdText}}</text>
+        </view>
+        <view class="detail">
+          <view class="c-title">{{item.title}}</view>
+          <view class="c-sub">领取后 {{item.validDays}} 天内有效 · 剩余 {{item.stock}} 张</view>
+        </view>
+        <button class="claim-btn" size="mini" type="primary"
+          data-coupon-id="{{item.couponId}}" bindtap="onClaimTap"
+          disabled="{{item.stock <= 0}}">{{item.stock > 0 ? '领取' : '已抢完'}}</button>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="empty" wx:if="{{mine.length === 0}}">还没有优惠券，去「可领取」看看</view>
+      <view class="coupon {{item.status !== 0 ? 'used' : ''}}" wx:for="{{mine}}" wx:key="userCouponId">
+        <view class="amount">
+          <text class="num">¥{{item.amountText}}</text>
+          <text class="threshold">{{item.thresholdText}}</text>
+        </view>
+        <view class="detail">
+          <view class="c-title">{{item.title}}</view>
+          <view class="c-sub">{{item.status === 0 ? item.expireText + ' 前有效' : item.statusText}}</view>
+        </view>
+        <text class="status-text status-{{item.status}}">{{item.statusText}}</text>
+      </view>
+    </block>
+  </block>
+</view>

@@ -1,0 +1,26 @@
+<view class="page-report">
+  <view class="form-card">
+    <view class="form-title">上报车辆故障</view>
+    <view class="form-item">
+      <text class="label">车辆编号</text>
+      <input class="input" placeholder="如 QJ0001" value="{{bikeNo}}" bindinput="onBikeInput" />
+    </view>
+    <view class="form-item">
+      <text class="label">故障描述</text>
+      <textarea class="textarea" placeholder="如：刹车失灵 / 车筐损坏 / 扫码无效"
+        value="{{description}}" bindinput="onDescInput" maxlength="200" />
+    </view>
+    <button type="primary" class="submit-btn" bindtap="onSubmitTap" disabled="{{submitting}}">提交工单</button>
+  </view>
+
+  <view class="list-title">我上报的工单</view>
+  <view class="empty" wx:if="{{reports.length === 0}}">暂无上报记录</view>
+  <view class="report-item" wx:for="{{reports}}" wx:key="workOrderId">
+    <view class="row">
+      <text class="bike">{{item.bikeNo}}</text>
+      <text class="status status-{{item.status}}">{{item.statusText}}</text>
+    </view>
+    <view class="desc">{{item.description}}</view>
+    <view class="time">{{item.timeText}}</view>
+  </view>
+</view>

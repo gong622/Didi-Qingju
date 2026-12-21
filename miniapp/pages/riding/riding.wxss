@@ -1,0 +1,340 @@
+/* 骑行中页面（进行中订单详情） */
+page {
+  background: #f5f7f7;
+}
+
+.page-riding {
+  padding: 24rpx 32rpx 48rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- 地图卡片 --- */
+.page-riding .map-card {
+  position: relative;
+  width: 100%;
+  height: 460rpx;
+  border-radius: 24rpx;
+  overflow: hidden;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+}
+
+.page-riding .map-card .map {
+  width: 100%;
+  height: 100%;
+}
+
+.page-riding .loc-badge {
+  position: absolute;
+  top: 20rpx;
+  right: 20rpx;
+  background: #ffffff;
+  color: #333333;
+  font-size: 22rpx;
+  padding: 8rpx 22rpx;
+  border-radius: 28rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.1);
+}
+
+.page-riding .map-banner {
+  position: absolute;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: 24rpx;
+  background: #fdf6ec;
+  color: #e6a23c;
+  font-size: 24rpx;
+  text-align: center;
+  padding: 14rpx 20rpx;
+  border-radius: 16rpx;
+}
+
+/* --- 车辆行 --- */
+.page-riding .bike-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 36rpx 8rpx 8rpx;
+}
+
+.page-riding .bike-no {
+  color: #666666;
+  font-size: 26rpx;
+}
+
+.page-riding .price-link {
+  color: #00c2a8;
+  font-size: 26rpx;
+}
+
+/* --- 计时 + 预估 --- */
+.page-riding .meter-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 16rpx 8rpx 32rpx;
+}
+
+.page-riding .duration {
+  font-size: 88rpx;
+  font-weight: bold;
+  color: #00c2a8;
+  line-height: 1;
+}
+
+.page-riding .fee-col {
+  text-align: right;
+}
+
+.page-riding .fee-line {
+  font-size: 32rpx;
+  color: #333333;
+}
+
+.page-riding .fee-sub {
+  font-size: 24rpx;
+  color: #999999;
+  margin-top: 8rpx;
+}
+
+.page-riding .fee-sub.coupon-line {
+  color: #00c2a8;
+  font-weight: bold;
+}
+
+/* --- 最近还车点卡片 --- */
+.page-riding .park-card {
+  background: #f0f2f3;
+  border-radius: 24rpx;
+  padding: 32rpx;
+  margin-bottom: 32rpx;
+}
+
+.page-riding .park-head {
+  display: flex;
+  align-items: center;
+}
+
+.page-riding .p-badge {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: #b8ecdf;
+  color: #ffffff;
+  font-size: 26rpx;
+  font-weight: bold;
+  text-align: center;
+  line-height: 48rpx;
+  margin-right: 16rpx;
+}
+
+.page-riding .park-title {
+  font-size: 30rpx;
+  font-weight: bold;
+  color: #333333;
+}
+
+.page-riding .park-sub {
+  font-size: 24rpx;
+  color: #999999;
+  margin: 16rpx 0 20rpx 64rpx;
+}
+
+.page-riding .park-nav-btn {
+  margin-left: 64rpx;
+  background: #ffffff;
+  color: #00c2a8;
+  border: 2rpx solid #00c2a8;
+  border-radius: 40rpx;
+  font-size: 26rpx;
+  padding: 0 32rpx;
+  line-height: 64rpx;
+}
+
+/* --- 选券 --- */
+.page-riding .coupon-box {
+  width: 100%;
+  margin-bottom: 32rpx;
+}
+
+.page-riding .coupon-title {
+  color: #999999;
+  font-size: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.page-riding .coupon-item {
+  background: #ffffff;
+  border: 2rpx solid #e0e0e0;
+  border-radius: 16rpx;
+  padding: 20rpx 28rpx;
+  margin-bottom: 16rpx;
+  display: flex;
+  align-items: center;
+}
+
+.page-riding .coupon-item.active {
+  border-color: #00c2a8;
+  background: #e0faf7;
+}
+
+/* 面额超过当前费用的券：置灰不可选 */
+.page-riding .coupon-item.disabled {
+  opacity: 0.55;
+  border-color: #dddddd;
+  background: #f7f7f7;
+}
+.page-riding .coupon-item.disabled .c-amount,
+.page-riding .coupon-item.disabled .c-check {
+  color: #bbbbbb;
+}
+
+.page-riding .c-amount {
+  color: #00c2a8;
+  font-size: 36rpx;
+  font-weight: bold;
+  min-width: 130rpx;
+}
+
+.page-riding .c-info {
+  flex: 1;
+  margin-left: 20rpx;
+}
+
+.page-riding .c-name {
+  font-size: 28rpx;
+  font-weight: bold;
+}
+
+.page-riding .c-cond {
+  font-size: 22rpx;
+  color: #999999;
+  margin-top: 4rpx;
+}
+
+.page-riding .c-check {
+  color: #00c2a8;
+  font-size: 26rpx;
+}
+
+/* --- 还车主操作 --- */
+.page-riding .finish-btn {
+  width: 100%;
+  background: #00c2a8;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: bold;
+  border-radius: 44rpx;
+  padding: 8rpx 0;
+}
+
+.page-riding .finish-btn[disabled] {
+  background: #b8ecdf;
+  color: #ffffff;
+}
+
+.page-riding .finish-note {
+  font-size: 22rpx;
+  color: #b0b6b6;
+  text-align: center;
+  margin-top: 16rpx;
+}
+
+/* --- 快捷工具 --- */
+.page-riding .tools-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 32rpx;
+  margin-top: 48rpx;
+}
+
+.page-riding .tool {
+  display: flex;
+  align-items: center;
+  color: #555555;
+  font-size: 26rpx;
+}
+
+.page-riding .tool-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #00c2a8;
+  margin-right: 12rpx;
+}
+
+/* --- 底部说明链接 --- */
+.page-riding .footer-links {
+  text-align: center;
+  color: #999999;
+  font-size: 24rpx;
+  margin-top: 48rpx;
+}
+
+.page-riding .footer-links .sep {
+  color: #cccccc;
+}
+
+/* --- 计费规则弹窗 --- */
+.page-riding .mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.page-riding .panel {
+  width: 86%;
+  max-height: 80vh;
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 40rpx 32rpx 32rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-riding .panel-title {
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: bold;
+  margin-bottom: 24rpx;
+}
+
+.page-riding .panel-body {
+  max-height: 52vh;
+}
+
+.page-riding .section {
+  margin-bottom: 24rpx;
+}
+
+.page-riding .section-title {
+  font-size: 28rpx;
+  font-weight: bold;
+  color: #333333;
+  margin-bottom: 8rpx;
+}
+
+.page-riding .section-text {
+  font-size: 24rpx;
+  color: #666666;
+  line-height: 1.6;
+}
+
+.page-riding .panel-tail {
+  text-align: center;
+  font-size: 22rpx;
+  color: #bbbbbb;
+  margin-top: 8rpx;
+}
+
+.page-riding .panel-btn {
+  margin-top: 24rpx;
+  background: #00c2a8;
+  color: #ffffff;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+}

@@ -16,6 +16,7 @@ import (
 	"qingju-bike/app/user-service/internal/data"
 	"qingju-bike/app/user-service/internal/server"
 	"qingju-bike/app/user-service/internal/service"
+	"qingju-bike/pkg/httpjson"
 )
 
 var flagconf string
@@ -48,6 +49,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 }
 
 func main() {
+	httpjson.EnableProtoNames() // HTTP JSON 输出统一为 proto 原生 snake_case 字段名
 	flag.Parse()
 
 	logger := log.With(log.NewStdLogger(os.Stdout),
@@ -67,7 +69,11 @@ func main() {
 	}
 	defer cleanup()
 
-	useCase := biz.NewUserUseCase(data.NewUserRepo(dataLayer), logger)
+	var wxClient biz.WxClient
+	if bc.Wechat != nil && bc.Wechat.Appid != "" {
+		wxClient = &biz.WechatClient{AppID: bc.Wechat.Appid, AppSecret: bc.Wechat.AppSecret}
+	}
+	useCase := biz.NewUserUseCase(data.NewUserRepo(dataLayer), wxClient, logger)
 	authSvc := service.NewAuthService(useCase, bc.Auth)
 	userSvc := service.NewUserService(useCase)
 
