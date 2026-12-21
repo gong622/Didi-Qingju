@@ -3,6 +3,7 @@ package data
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -186,4 +187,35 @@ func (r *orderRepository) ListByUser(ctx context.Context, userID int64, offset, 
 		out = append(out, toOrder(&pos[i]))
 	}
 	return out, total, nil
+}
+
+// ListStaleRiding 超时未还的骑行中订单（自动结算清扫用）
+func (r *orderRepository) ListStaleRiding(ctx context.Context, before time.Time, limit int) ([]*biz.Order, error) {
+	var pos []OrderPO
+	if err := r.data.db.WithContext(ctx).
+		Where("status = ? AND start_time < ?", biz.OrderStatusRiding, before).
+		Order("start_time ASC").Limit(limit).
+		Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.Order, 0, len(pos))
+	for i := range pos {
+		out = append(out, toOrder(&pos[i]))
+	}
+	return out, nil
+}
+
+// FindActiveByBikeNo 车辆的骑行中订单（bike-service MQTT 守卫用）；无则返回 nil
+func (r *orderRepository) FindActiveByBikeNo(ctx context.Context, bikeNo string) (*biz.Order, error) {
+	var po OrderPO
+	err := r.data.db.WithContext(ctx).
+		Where("status = ? AND bike_no = ?", biz.OrderStatusRiding, bikeNo).
+		Order("start_time DESC").First(&po).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return toOrder(&po), nil
 }

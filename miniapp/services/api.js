@@ -76,6 +76,10 @@ const order = {
   // 结算页自主选择使用骑行卡抵扣（与优惠券互斥；0 元订单直接结清）
   applyRideCard(orderId) {
     return api.post('/orders/' + orderId + '/apply-ride-card', {})
+  },
+  // 补建支付单：待支付且无支付单（还车时建单失败）的订单按实付金额补建，幂等
+  ensurePayment(orderId) {
+    return api.post('/orders/' + orderId + '/payments', {})
   }
 }
 

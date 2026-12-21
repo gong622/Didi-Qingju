@@ -41,6 +41,7 @@ protoc \
   --go-http_out=paths=source_relative:. \
   "${proto_files[@]}"
 
+
 # 各服务 internal/conf/conf.proto 只需生成 pb（无 rpc，不走 grpc/http 插件）
 conf_files=()
 while IFS= read -r -d '' f; do

@@ -11,6 +11,7 @@ import (
 	"github.com/go-kratos/kratos/v2/config"
 	"github.com/go-kratos/kratos/v2/config/file"
 	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v2/transport"
 
 	"qingju-bike/app/order-service/internal/biz"
 	"qingju-bike/app/order-service/internal/conf"
@@ -104,11 +105,21 @@ func main() {
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)
 
+	// 超时骑行订单自动结算后台服务（auto_settle.enabled=false 或缺省时关闭）
+	servers := []transport.Server{httpSrv, grpcSrv}
+	if bc.AutoSettle != nil && bc.AutoSettle.Enabled {
+		servers = append(servers, biz.NewAutoSettleService(useCase, biz.AutoSettleOptions{
+			IntervalSeconds: bc.AutoSettle.IntervalSeconds,
+			MaxRideMinutes:  bc.AutoSettle.MaxRideMinutes,
+			BatchSize:       bc.AutoSettle.BatchSize,
+		}, logger))
+	}
+
 	app := kratos.New(
 		kratos.Name("order-service"),
 		kratos.Version("v0.1.0"),
 		kratos.Logger(logger),
-		kratos.Server(httpSrv, grpcSrv),
+		kratos.Server(servers...),
 	)
 
 	if err := app.Run(); err != nil {

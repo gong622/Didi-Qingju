@@ -33,24 +33,29 @@ Page({
       api.activity.rideCards(),
       api.activity.myRideCards(userId)
     ]).then(([prodRes, mineRes]) => {
+      // 注意：网关（protojson）把 int64 字段序列化为字符串，数值比较前必须转 Number
       const products = (prodRes.products || []).map((p) => ({
-        productId: p.product_id,
+        productId: Number(p.product_id),
         title: p.title,
         desc: p.description,
         tag: p.tag || '',
         priceText: (p.price_cent / 100).toFixed(2),
         originalText: p.original_price_cent > 0 ? (p.original_price_cent / 100).toFixed(2) : '',
-        unlimited: p.ride_count === 0
+        unlimited: Number(p.ride_count) === 0
       }))
-      const mine = (mineRes.cards || []).map((c) => ({
-        userRideCardId: c.user_ride_card_id,
-        title: c.title,
-        status: c.status,
-        statusText: CARD_STATUS[c.status] || '未知',
-        unlimited: c.ride_count === 0,
-        countText: c.ride_count === 0 ? '不限次使用' : ('已用 ' + (c.ride_count - c.remain_count) + '/' + c.ride_count + ' 次'),
-        expireText: this.formatTime(c.expire_at)
-      }))
+      const mine = (mineRes.cards || []).map((c) => {
+        const rideCount = Number(c.ride_count)
+        const remainCount = Number(c.remain_count)
+        return {
+          userRideCardId: c.user_ride_card_id,
+          title: c.title,
+          status: c.status,
+          statusText: CARD_STATUS[c.status] || '未知',
+          unlimited: rideCount === 0,
+          countText: rideCount === 0 ? '不限次使用' : ('已用 ' + (rideCount - remainCount) + '/' + rideCount + ' 次'),
+          expireText: this.formatTime(Number(c.expire_at))
+        }
+      })
       const selectedId = products.length ? products[0].productId : 0
       this.setData({
         products,

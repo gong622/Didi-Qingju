@@ -34,7 +34,12 @@ func (c *grpcBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeI
 	if err != nil {
 		return nil, err
 	}
-	return &biz.BikeInfo{BikeNo: b.BikeNo, Status: b.Status}, nil
+	return &biz.BikeInfo{
+		BikeNo:    b.BikeNo,
+		Status:    b.Status,
+		Latitude:  b.Latitude,
+		Longitude: b.Longitude,
+	}, nil
 }
 
 func (c *grpcBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, status int32) error {

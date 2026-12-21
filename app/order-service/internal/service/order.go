@@ -89,6 +89,24 @@ func (s *OrderService) ConfirmOrderPaid(ctx context.Context, req *v1.ConfirmOrde
 	return toOrderPB(o), nil
 }
 
+// HasActiveOrder 查询车辆骑行中订单（bike-service MQTT 守卫经 gRPC 调用，免 JWT）
+func (s *OrderService) HasActiveOrder(ctx context.Context, req *v1.HasActiveOrderRequest) (*v1.HasActiveOrderReply, error) {
+	active, orderID, err := s.uc.HasActiveOrder(ctx, req.BikeNo)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.HasActiveOrderReply{Active: active, OrderId: orderID}, nil
+}
+
+// EnsureOrderPayment 补建支付单（还车时建单失败的自愈入口，幂等）
+func (s *OrderService) EnsureOrderPayment(ctx context.Context, req *v1.EnsureOrderPaymentRequest) (*v1.Order, error) {
+	o, err := s.uc.EnsurePayment(ctx, req.OrderId, pkgauth.UserID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return toOrderPB(o), nil
+}
+
 // ListUserOrders 用户订单列表
 func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrdersRequest) (*v1.ListUserOrdersReply, error) {
 	pageNum, pageSize := int32(1), int32(20)

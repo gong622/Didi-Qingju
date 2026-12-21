@@ -86,6 +86,9 @@ Page({
     const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
     const ss = String(seconds % 60).padStart(2, '0')
     const fee = pricing.estimateFee(this.startTime, Math.floor(seconds / 60))
+    this.currentFee = fee
+    // 券面额超过当前费用不可用（与后端核销校验口径一致），禁用集合变化时刷新券列表
+    this.refreshCouponAvail(fee)
     const tier = pricing.feeTier(this.startTime)
     const update = {
       durationText: mm + ':' + ss,
@@ -129,12 +132,39 @@ Page({
           }
         })
       this.setData({ coupons })
+      if (this.currentFee !== undefined) this.refreshCouponAvail(this.currentFee)
     }).catch(() => {})
+  },
+
+  // 面额超过当前费用的券置为不可用；仅禁用状态变化时 setData，避免每秒刷新列表
+  refreshCouponAvail(fee) {
+    const list = this.data.coupons || []
+    let changed = false
+    const next = list.map((c) => {
+      const disabled = c.amountCent > fee
+      if (c.disabled !== disabled) changed = true
+      return Object.assign({}, c, { disabled })
+    })
+    if (!changed) return
+    this.setData({ coupons: next })
+    // 已选券被禁用时自动取消选择（预估区恢复无券状态）
+    if (this.selectedCoupon) {
+      const sel = next.find((c) => c.userCouponId === this.selectedCoupon.userCouponId)
+      if (sel && sel.disabled) {
+        this.selectedCoupon = null
+        this.setData({ selectedCouponId: 0 })
+      }
+    }
   },
 
   // 选用/取消选用优惠券（再次点击已选券即取消）
   onCouponTap(e) {
     const id = e.currentTarget.dataset.userCouponId
+    const target = this.data.coupons.find((c) => c.userCouponId === id)
+    if (target && target.disabled) {
+      wx.showToast({ title: '券面额高于当前费用，暂不可用', icon: 'none' })
+      return
+    }
     if (this.data.selectedCouponId === id) {
       this.selectedCoupon = null
       this.setData({ selectedCouponId: 0 })

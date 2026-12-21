@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -72,6 +73,22 @@ func main() {
 
 	useCase := biz.NewBikeUseCase(data.NewBikeRepo(dataLayer), logger)
 	opUseCase := biz.NewOperationUseCase(data.NewOperationRepo(dataLayer), logger)
+
+	// order-service 客户端（MQTT 守卫严格校验骑行中订单用；clients.order_addr 为空则跳过注入）
+	ctx := context.Background()
+	var orderAddr string
+	if bc.Clients != nil {
+		orderAddr = bc.Clients.OrderAddr
+	}
+	orderClient, orderCleanup, err := data.NewOrderClient(ctx, orderAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer orderCleanup()
+	if orderClient != nil {
+		useCase.AttachOrderClient(orderClient)
+	}
+
 	svc := service.NewBikeService(useCase, opUseCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

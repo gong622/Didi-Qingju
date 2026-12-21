@@ -45,7 +45,7 @@
   <view class="coupon-box" wx:if="{{coupons.length > 0}}">
     <view class="coupon-title">选择优惠券（还车结算时抵扣）</view>
     <view
-      class="coupon-item {{selectedCouponId === item.userCouponId ? 'active' : ''}}"
+      class="coupon-item {{selectedCouponId === item.userCouponId ? 'active' : ''}} {{item.disabled ? 'disabled' : ''}}"
       wx:for="{{coupons}}"
       wx:key="userCouponId"
       data-user-coupon-id="{{item.userCouponId}}"
@@ -53,9 +53,9 @@
       <view class="c-amount">¥{{item.amountText}}</view>
       <view class="c-info">
         <view class="c-name">{{item.title}}</view>
-        <view class="c-cond">{{item.thresholdText}}</view>
+        <view class="c-cond">{{item.disabled ? '面额高于当前费用，暂不可用' : item.thresholdText}}</view>
       </view>
-      <view class="c-check">{{selectedCouponId === item.userCouponId ? '✓ 已选' : '选用'}}</view>
+      <view class="c-check">{{item.disabled ? '不可用' : (selectedCouponId === item.userCouponId ? '✓ 已选' : '选用')}}</view>
     </view>
   </view>
 

@@ -44,7 +44,7 @@ type memoryReporter struct {
 	err        error
 }
 
-func (m *memoryReporter) ReportStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error {
+func (m *memoryReporter) ReportLockStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error {
 	m.lastBikeNo = bikeNo
 	m.lastStatus = status
 	m.lastLat = lat

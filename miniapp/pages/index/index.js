@@ -38,11 +38,12 @@ Page({
   data: {
     latitude: env.defaultLocation.latitude,
     longitude: env.defaultLocation.longitude,
-    scale: 17,
+    // 街道级视野：微信地图 scale 取值 3-20，18 可看清街道/路口/建筑轮廓
+    scale: 18,
     markers: [],
     circles: [],
     polygons: [],
-    poiOn: false,
+    poiOn: true,
     statusBarHeight: 20,
     logged: false,
     // --- 状态机 ---
@@ -87,11 +88,10 @@ Page({
     const logged = !!wx.getStorageSync('token')
     this.setData({ logged })
     this.refreshOrderState()
-    if (logged) {
-      this.loadParkPoints()
-      if (this.data.locationStatus === 'ok') this.loadNearby()
-      this.maybeShowFirstGuide()
-    }
+    // 运营范围与附近车辆均为公开接口，未登录也展示（扫码开锁才要求登录）
+    this.loadParkPoints()
+    if (this.data.locationStatus === 'ok') this.loadNearby()
+    if (logged) this.maybeShowFirstGuide()
     this.computeUI()
   },
 

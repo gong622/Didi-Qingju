@@ -90,13 +90,37 @@ Page({
     }
   },
 
+  // 有效支付单 ID：kratos 零值 int64 会以字符串 "0" 下发（truthy），falsy 判断拦不住；
+  // 雪花 ID 超出 JS 安全整数，保持字符串传递
+  validPaymentId(paymentId) {
+    return (paymentId && Number(paymentId) > 0) ? String(paymentId) : ''
+  },
+
   // 待支付订单：模拟渠道支付确认（对应真实微信支付拉起+回调），成功后进结算页
   onPayTap(e) {
     const { orderId, paymentId } = e.currentTarget.dataset
-    if (!paymentId) {
-      wx.showToast({ title: '支付单不存在，暂无法支付', icon: 'none' })
+    const payId = this.validPaymentId(paymentId)
+    if (!payId) {
+      // 还车时建单失败的历史单（待支付且无支付单）：先补建支付单再确认支付
+      wx.showLoading({ title: '创建支付单', mask: true })
+      api.order.ensurePayment(orderId).then((o) => {
+        wx.hideLoading()
+        const id = this.validPaymentId(o && o.payment_id)
+        if (!id) {
+          wx.showToast({ title: '支付单创建失败，请稍后重试', icon: 'none' })
+          return
+        }
+        this.doMockPay(orderId, id)
+      }).catch(() => {
+        wx.hideLoading()
+        wx.showToast({ title: '支付单创建失败，请稍后重试', icon: 'none' })
+      })
       return
     }
+    this.doMockPay(orderId, payId)
+  },
+
+  doMockPay(orderId, paymentId) {
     wx.showLoading({ title: '支付中', mask: true })
     api.payment.mockConfirm(paymentId).then(() => {
       wx.hideLoading()

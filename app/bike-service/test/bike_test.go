@@ -80,3 +80,104 @@ func TestScanUnknownBike(t *testing.T) {
 		t.Fatal("expected scan unknown bike to fail")
 	}
 }
+
+// 锁上报守卫：空闲车辆拒绝 MQTT 上报的「骑行中」，防止无订单上报把车锁死（2026-12-19 QJ0001）
+func TestReportLockStatusRejectsRidingWhenIdle(t *testing.T) {
+	ctx := context.Background()
+	repo := &memoryBikeRepo{bikes: map[string]*biz.Bike{}}
+	uc := biz.NewBikeUseCase(repo, newTestLogger())
+	if _, err := uc.Create(ctx, "BJ001", 88.5, 39.99, 116.47); err != nil {
+		t.Fatalf("create bike: %v", err)
+	}
+
+	// 空闲(0)收到锁上报 riding(1)：应拒绝写库，状态保持 0
+	if err := uc.ReportLockStatus(ctx, "BJ001", biz.StatusRiding, 39.995, 116.475); err != nil {
+		t.Fatalf("lock report riding should be ignored without error: %v", err)
+	}
+	b, err := uc.Scan(ctx, "BJ001")
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if b.Status != biz.StatusIdle {
+		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+
+	// 骑行中(经 gRPC ReportStatus 开始)收到锁上报 riding：跟随刷新，允许
+	if err := uc.ReportStatus(ctx, "BJ001", biz.StatusRiding, 39.995, 116.475); err != nil {
+		t.Fatalf("grpc report riding: %v", err)
+	}
+	if err := uc.ReportLockStatus(ctx, "BJ001", biz.StatusRiding, 39.996, 116.476); err != nil {
+		t.Fatalf("lock report riding while riding: %v", err)
+	}
+	b, _ = uc.Scan(ctx, "BJ001")
+	if b.Status != biz.StatusRiding {
+		t.Fatalf("status = %d, want riding(%d)", b.Status, biz.StatusRiding)
+	}
+
+	// 骑行中收到锁上报空闲(0)：放行（还车/锁止上报不应被拦截）
+	if err := uc.ReportLockStatus(ctx, "BJ001", biz.StatusIdle, 39.996, 116.476); err != nil {
+		t.Fatalf("lock report idle while riding: %v", err)
+	}
+	b, _ = uc.Scan(ctx, "BJ001")
+	if b.Status != biz.StatusIdle {
+		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+}
+
+// fakeOrderClient 内存版 order-service 客户端（MQTT 守卫严格校验用）
+type fakeOrderClient struct {
+	active  bool
+	err     error
+	queries []string
+}
+
+func (f *fakeOrderClient) HasActiveOrder(ctx context.Context, bikeNo string) (bool, error) {
+	f.queries = append(f.queries, bikeNo)
+	return f.active, f.err
+}
+
+// TestReportLockStatusWithOrderClient 接入 order-service 后的守卫严格校验：
+// 有骑行中订单放行（自愈下单后回写失败场景），无订单或查询失败拒绝（fail-safe）。
+func TestReportLockStatusWithOrderClient(t *testing.T) {
+	ctx := context.Background()
+	newUC := func(c biz.OrderClient) *biz.BikeUseCase {
+		repo := &memoryBikeRepo{bikes: map[string]*biz.Bike{}}
+		uc := biz.NewBikeUseCase(repo, newTestLogger())
+		uc.AttachOrderClient(c)
+		if _, err := uc.Create(ctx, "BJ001", 88.5, 39.99, 116.47); err != nil {
+			t.Fatalf("create bike: %v", err)
+		}
+		return uc
+	}
+
+	// 空闲 + order-service 确认存在骑行中订单：放行（自愈）
+	oc := &fakeOrderClient{active: true}
+	uc := newUC(oc)
+	if err := uc.ReportLockStatus(ctx, "BJ001", biz.StatusRiding, 39.995, 116.475); err != nil {
+		t.Fatalf("lock report with active order: %v", err)
+	}
+	if b, _ := uc.Scan(ctx, "BJ001"); b.Status != biz.StatusRiding {
+		t.Fatalf("status = %d, want riding(%d)", b.Status, biz.StatusRiding)
+	}
+	if len(oc.queries) != 1 || oc.queries[0] != "BJ001" {
+		t.Fatalf("order queries = %v, want [BJ001]", oc.queries)
+	}
+
+	// 空闲 + 无骑行中订单：拒绝
+	uc2 := newUC(&fakeOrderClient{active: false})
+	if err := uc2.ReportLockStatus(ctx, "BJ001", biz.StatusRiding, 39.995, 116.475); err != nil {
+		t.Fatalf("lock report without active order should be ignored: %v", err)
+	}
+	if b, _ := uc2.Scan(ctx, "BJ001"); b.Status != biz.StatusIdle {
+		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+
+	// 空闲 + order-service 查询失败：拒绝（fail-safe）
+	uc3 := newUC(&fakeOrderClient{err: errNotFound{}})
+	if err := uc3.ReportLockStatus(ctx, "BJ001", biz.StatusRiding, 39.995, 116.475); err != nil {
+		t.Fatalf("lock report with order client error should be ignored: %v", err)
+	}
+	if b, _ := uc3.Scan(ctx, "BJ001"); b.Status != biz.StatusIdle {
+		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+}

@@ -165,6 +165,11 @@ func (uc *ActivityUseCase) UseCoupon(ctx context.Context, userCouponID, userID, 
 		return nil, nil, errors.BadRequest("coupon %d requires order amount >= %d, got %d",
 			ucn.CouponID, c.ThresholdCent, orderAmountCent)
 	}
+	// 面额超过订单金额不允许使用：超出部分不产生找零，避免大额券浪费在小额订单
+	if c.AmountCent > orderAmountCent {
+		return nil, nil, errors.BadRequest("coupon %d amount %d exceeds order amount %d",
+			ucn.CouponID, c.AmountCent, orderAmountCent)
+	}
 	ok, err := uc.repo.MarkUserCouponUsed(ctx, userCouponID, userID)
 	if err != nil {
 		return nil, nil, errors.Internal("mark user coupon used: %v", err)

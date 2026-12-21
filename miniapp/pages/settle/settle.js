@@ -36,7 +36,8 @@ Page({
     longitude: DEFAULT_CENTER.longitude,
     markers: [],
     polyline: [],
-    includePoints: [],
+    // include-points 下发空数组会让腾讯地图 jssdk getNorthEast 读 lat 崩溃，空态必须为 null（不设置属性）
+    includePoints: null,
     distText: ''
   },
 
@@ -130,7 +131,12 @@ Page({
   // 有生效中的骑行卡且订单未结清、未用券/未用卡时，展示「使用骑行卡」入口
   checkRideCard(o) {
     this.orderId = String(o.order_id || '')
-    const eligible = o.pay_status !== 1 && !o.ride_card_id && !o.user_coupon_id && !(o.discount_cent > 0)
+    // 注意：protojson 把 int64 零值序列化为字符串 "0"（truthy），
+    // 必须用数值比较判断，不能用 falsy 判断（同 validPaymentId）
+    const eligible = o.pay_status !== 1
+      && !(Number(o.ride_card_id) > 0)
+      && !(Number(o.user_coupon_id) > 0)
+      && !(o.discount_cent > 0)
     if (!eligible) {
       this.setData({ showApplyCard: false })
       return
@@ -144,9 +150,11 @@ Page({
         this.setData({ showApplyCard: false })
         return
       }
-      const usageText = active.ride_count === 0
+      const rideCount = Number(active.ride_count)
+      const remainCount = Number(active.remain_count)
+      const usageText = rideCount === 0
         ? '不限次使用'
-        : ('已用 ' + (active.ride_count - active.remain_count) + '/' + active.ride_count + ' 次')
+        : ('已用 ' + (rideCount - remainCount) + '/' + rideCount + ' 次')
       this.setData({ showApplyCard: true, cardTitle: active.title || '骑行卡', cardUsageText: usageText })
     }).catch(() => {
       this.setData({ showApplyCard: false })
@@ -212,11 +220,13 @@ Page({
         longitude: points[0].longitude,
         markers,
         polyline: [],
-        includePoints: [],
+        includePoints: null,
         distText: '',
         carbonText: ''
       }
-      if (points.length > 1) {
+      // 所有点重合（零面积边界）同样会让地图求视野崩溃，出现位移才画线/拟合视野
+      const spread = points.some((p) => p.latitude !== points[0].latitude || p.longitude !== points[0].longitude)
+      if (points.length > 1 && spread) {
         const line = points.map((p) => ({ latitude: p.latitude, longitude: p.longitude }))
         update.polyline = [{ points: line, color: '#00c2a8ff', width: 4, arrowLine: true }]
         update.includePoints = line
@@ -264,13 +274,41 @@ Page({
     }
   },
 
+  // 有效支付单 ID：kratos 零值 int64 会以字符串 "0" 下发（truthy），falsy 判断拦不住；
+  // 雪花 ID 超出 JS 安全整数，保持字符串传递
+  validPaymentId(paymentId) {
+    return (paymentId && Number(paymentId) > 0) ? String(paymentId) : ''
+  },
+
   // 确认支付：演示环境模拟渠道支付（对应真实微信支付拉起+回调）
   onPayTap() {
     if (this.data.paying || this.data.paid) return
-    if (!this.paymentId) {
-      wx.showToast({ title: '支付单不存在，请到订单页重试', icon: 'none' })
+    const payId = this.validPaymentId(this.paymentId)
+    if (!payId) {
+      // 还车时建单失败的历史单（待支付且无支付单）：先补建支付单再确认支付
+      this.setData({ paying: true })
+      wx.showLoading({ title: '创建支付单', mask: true })
+      api.order.ensurePayment(this.orderId).then((o) => {
+        wx.hideLoading()
+        const id = this.validPaymentId(o && o.payment_id)
+        if (!id) {
+          this.setData({ paying: false })
+          wx.showToast({ title: '支付单创建失败，请稍后重试', icon: 'none' })
+          return
+        }
+        this.paymentId = id
+        this.doMockPay()
+      }).catch(() => {
+        wx.hideLoading()
+        this.setData({ paying: false })
+        wx.showToast({ title: '支付单创建失败，请稍后重试', icon: 'none' })
+      })
       return
     }
+    this.doMockPay()
+  },
+
+  doMockPay() {
     this.setData({ paying: true })
     wx.showLoading({ title: '支付中', mask: true })
     api.payment.mockConfirm(this.paymentId).then(() => {

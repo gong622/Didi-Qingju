@@ -159,3 +159,39 @@ func TestUseExpiredCoupon(t *testing.T) {
 		t.Fatal("expected expired coupon to fail")
 	}
 }
+
+func TestUseCouponAmountExceedsOrderAmount(t *testing.T) {
+	repo := &memoryActivityRepo{coupons: map[int64]*biz.Coupon{}, userCoupons: map[int64]*biz.UserCoupon{}}
+	uc := biz.NewActivityUseCase(repo, newTestLogger())
+	ctx := context.Background()
+
+	// 10 元无门槛券，订单仅 150 分（1.5 元）：面额超过订单金额应拒绝
+	big, err := uc.CreateCoupon(ctx, "10元无门槛券", 1000, 0, 7, 10)
+	if err != nil {
+		t.Fatalf("create big coupon: %v", err)
+	}
+	bigUcn, err := uc.ClaimCoupon(ctx, big.ID, 1)
+	if err != nil {
+		t.Fatalf("claim big coupon: %v", err)
+	}
+	if _, _, err := uc.UseCoupon(ctx, bigUcn.ID, 1, 150); err == nil {
+		t.Fatal("expected coupon amount exceeding order amount to fail")
+	}
+	// 被拒的券不能被误置为已使用
+	if repo.userCoupons[bigUcn.ID].Status != biz.UserCouponStatusUnused {
+		t.Fatal("rejected coupon must stay unused")
+	}
+
+	// 边界：面额等于订单金额（1.5 元券 vs 1.5 元订单）可正常核销
+	eq, err := uc.CreateCoupon(ctx, "1.5元无门槛券", 150, 0, 7, 10)
+	if err != nil {
+		t.Fatalf("create equal coupon: %v", err)
+	}
+	eqUcn, err := uc.ClaimCoupon(ctx, eq.ID, 1)
+	if err != nil {
+		t.Fatalf("claim equal coupon: %v", err)
+	}
+	if _, _, err := uc.UseCoupon(ctx, eqUcn.ID, 1, 150); err != nil {
+		t.Fatalf("coupon amount equal to order amount should pass: %v", err)
+	}
+}

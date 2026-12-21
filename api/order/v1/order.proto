@@ -49,8 +49,21 @@ service OrderService {
     };
   }
 
+  // EnsureOrderPayment 补建支付单：已完成、待支付且未关联支付单的订单按实付金额
+  // 补建 mock 支付单（还车时建单失败的自愈入口）；已有支付单或已支付时幂等返回原单。
+  rpc EnsureOrderPayment (EnsureOrderPaymentRequest) returns (Order) {
+    option (google.api.http) = {
+      post: "/api/v1/orders/{order_id}/payments"
+      body: "*"
+    };
+  }
+
   // ConfirmOrderPaid 支付成功回调（仅 gRPC，供 payment-service 支付成功后回写订单支付状态）
   rpc ConfirmOrderPaid (ConfirmOrderPaidRequest) returns (Order) {
+  }
+
+  // HasActiveOrder 查询车辆是否存在骑行中订单（仅 gRPC，供 bike-service MQTT 车锁上报守卫使用）
+  rpc HasActiveOrder (HasActiveOrderRequest) returns (HasActiveOrderReply) {
   }
 
   // ===== 以下为管理端接口（需 admin 角色 JWT） =====
@@ -134,7 +147,20 @@ message ConfirmOrderPaidRequest {
   int64 payment_id = 2;  // 支付单 ID
 }
 
+message HasActiveOrderRequest {
+  string bike_no = 1;  // 车辆编号
+}
+
+message HasActiveOrderReply {
+  bool active = 1;     // 是否存在骑行中订单
+  int64 order_id = 2;  // 骑行中订单 ID（无则 0）
+}
+
 message ApplyRideCardRequest {
+  int64 order_id = 1; // 订单 ID（用户取自 JWT）
+}
+
+message EnsureOrderPaymentRequest {
   int64 order_id = 1; // 订单 ID（用户取自 JWT）
 }
 

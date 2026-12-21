@@ -178,6 +178,17 @@ page {
   background: #e0faf7;
 }
 
+/* 面额超过当前费用的券：置灰不可选 */
+.page-riding .coupon-item.disabled {
+  opacity: 0.55;
+  border-color: #dddddd;
+  background: #f7f7f7;
+}
+.page-riding .coupon-item.disabled .c-amount,
+.page-riding .coupon-item.disabled .c-check {
+  color: #bbbbbb;
+}
+
 .page-riding .c-amount {
   color: #00c2a8;
   font-size: 36rpx;

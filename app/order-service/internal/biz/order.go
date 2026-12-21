@@ -93,12 +93,16 @@ type OrderRepo interface {
 	FindByID(ctx context.Context, id int64) (*Order, error)
 	Update(ctx context.Context, o *Order) error
 	ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*Order, int64, error)
+	ListStaleRiding(ctx context.Context, before time.Time, limit int) ([]*Order, error)
+	FindActiveByBikeNo(ctx context.Context, bikeNo string) (*Order, error)
 }
 
 // BikeInfo 跨服务拉取的车辆摘要
 type BikeInfo struct {
-	BikeNo string
-	Status int32
+	BikeNo    string
+	Status    int32
+	Latitude  float64 // 最后上报坐标（自动结算按车辆当前位置还车用）
+	Longitude float64
 }
 
 // LocationCheck 跨服务位置校验结果（bike-service 返回）
@@ -482,4 +486,39 @@ func (uc *OrderUseCase) ListByUser(ctx context.Context, userID int64, pageNum, p
 		pageSize = 20
 	}
 	return uc.repo.ListByUser(ctx, userID, (pageNum-1)*pageSize, pageSize)
+}
+
+// EnsurePayment 补建支付单：已完成、待支付且未关联支付单的订单按实付金额补建 mock 支付单，
+// 用于还车时 Finish 建单失败（弱依赖仅记日志）后的自愈入口；已有支付单或已支付时幂等返回当前订单。
+func (uc *OrderUseCase) EnsurePayment(ctx context.Context, orderID, userID int64) (*Order, error) {
+	o, err := uc.repo.FindByID(ctx, orderID)
+	if err != nil {
+		return nil, errors.OrderNotFound("order %d", orderID)
+	}
+	if userID > 0 && o.UserID != userID {
+		return nil, errors.TokenInvalid("order %d not owned by user %d", orderID, userID)
+	}
+	if o.Status != OrderStatusFinished {
+		return nil, errors.OrderStateInvalid("order %d not finished", orderID)
+	}
+	if o.PayStatus == OrderPayStatusPaid || o.PaymentID > 0 {
+		return o, nil // 幂等：已结清或已有支付单，直接返回
+	}
+	if uc.payment == nil {
+		return nil, errors.Internal("payment service unavailable")
+	}
+	if o.PayAmount() <= 0 {
+		return nil, errors.OrderStateInvalid("order %d pay amount is 0, nothing to pay", orderID)
+	}
+	payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", "order", o.PayAmount())
+	if err != nil {
+		uc.log.WithContext(ctx).Errorf("grpc ensure payment for order %d: %v", o.ID, err)
+		return nil, errors.Internal("ensure payment: %v", err)
+	}
+	o.PaymentID = payID
+	if err := uc.repo.Update(ctx, o); err != nil {
+		return nil, errors.Internal("ensure payment: %v", err)
+	}
+	uc.log.WithContext(ctx).Infof("payment %d ensured(pending) for order %d (pay=%d)", payID, o.ID, o.PayAmount())
+	return o, nil
 }

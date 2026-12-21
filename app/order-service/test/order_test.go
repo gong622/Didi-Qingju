@@ -38,6 +38,31 @@ func (m *memoryOrderRepo) ListByUser(ctx context.Context, userID int64, offset, 
 	return nil, 0, nil
 }
 
+func (m *memoryOrderRepo) ListStaleRiding(ctx context.Context, before time.Time, limit int) ([]*biz.Order, error) {
+	out := make([]*biz.Order, 0)
+	for _, o := range m.orders {
+		if o.Status == biz.OrderStatusRiding && o.StartTime.Before(before) {
+			out = append(out, o)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (m *memoryOrderRepo) FindActiveByBikeNo(ctx context.Context, bikeNo string) (*biz.Order, error) {
+	var found *biz.Order
+	for _, o := range m.orders {
+		if o.BikeNo == bikeNo && o.Status == biz.OrderStatusRiding {
+			if found == nil || o.StartTime.After(found.StartTime) {
+				found = o
+			}
+		}
+	}
+	return found, nil
+}
+
 // fakeBikeClient 内存版 bike-service 客户端，记录 SetBikeStatus 调用
 type fakeBikeClient struct {
 	bikes  map[string]*biz.BikeInfo
@@ -512,6 +537,106 @@ func TestFinishCouponServiceFailureKeepsRiding(t *testing.T) {
 	}
 }
 
+// --- 补建支付单（EnsurePayment）测试 ---
+
+// finishWithoutPayment 用无支付客户端的用例完成一单，模拟还车时建单失败留下的
+// 「待支付且 payment_id=0」订单，再用带支付客户端的用例补建
+func finishWithoutPayment(t *testing.T, repo *memoryOrderRepo) (*biz.Order, *fakePaymentClient, *biz.OrderUseCase) {
+	t.Helper()
+	uc := biz.NewOrderUseCase(repo, nil, nil, nil, newTestLogger())
+	ctx := context.Background()
+	o, err := uc.Create(ctx, 1, "BJ001", 0, 0)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	finished, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false)
+	if err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if finished.PaymentID != 0 || finished.PayStatus != biz.OrderPayStatusUnpaid {
+		t.Fatalf("payment_id = %d pay_status = %d, want 0/unpaid (no payment client)", finished.PaymentID, finished.PayStatus)
+	}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	return finished, pay, biz.NewOrderUseCase(repo, nil, pay, nil, newTestLogger())
+}
+
+func TestEnsurePaymentCreatesForUnpaidOrder(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	finished, pay, uc := finishWithoutPayment(t, repo)
+	ctx := context.Background()
+
+	ensured, err := uc.EnsurePayment(ctx, finished.ID, 1)
+	if err != nil {
+		t.Fatalf("ensure payment: %v", err)
+	}
+	if ensured.PaymentID == 0 {
+		t.Fatal("expected payment_id set after ensure")
+	}
+	if pay.amounts[finished.ID] != ensured.PayAmount() {
+		t.Fatalf("payment amount = %d, want %d", pay.amounts[finished.ID], ensured.PayAmount())
+	}
+	if ensured.PayStatus != biz.OrderPayStatusUnpaid {
+		t.Fatalf("pay status = %d, want unpaid until user pays", ensured.PayStatus)
+	}
+	saved, err := repo.FindByID(ctx, finished.ID)
+	if err != nil {
+		t.Fatalf("find order: %v", err)
+	}
+	if saved.PaymentID != ensured.PaymentID {
+		t.Fatalf("saved payment_id = %d, want %d", saved.PaymentID, ensured.PaymentID)
+	}
+}
+
+func TestEnsurePaymentIdempotent(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	finished, pay, uc := finishWithoutPayment(t, repo)
+	ctx := context.Background()
+
+	first, err := uc.EnsurePayment(ctx, finished.ID, 1)
+	if err != nil {
+		t.Fatalf("ensure payment: %v", err)
+	}
+	again, err := uc.EnsurePayment(ctx, finished.ID, 1)
+	if err != nil {
+		t.Fatalf("ensure payment again: %v", err)
+	}
+	if again.PaymentID != first.PaymentID {
+		t.Fatalf("payment_id = %d, want %d (idempotent)", again.PaymentID, first.PaymentID)
+	}
+	if len(pay.amounts) != 1 {
+		t.Fatalf("payment create calls = %d, want 1", len(pay.amounts))
+	}
+}
+
+func TestEnsurePaymentRejectsInvalidStates(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	finished, pay, uc := finishWithoutPayment(t, repo)
+	ctx := context.Background()
+
+	// 非本人订单 → 拒绝
+	if _, err := uc.EnsurePayment(ctx, finished.ID, 2); err == nil {
+		t.Fatal("expected ensure payment by other user to fail")
+	}
+	// 骑行中订单 → 拒绝
+	riding, _ := uc.Create(ctx, 1, "BJ001", 0, 0)
+	if _, err := uc.EnsurePayment(ctx, riding.ID, 1); err == nil {
+		t.Fatal("expected ensure payment on riding order to fail")
+	}
+	// 已支付订单 → 幂等返回，不新建支付单
+	if _, err := uc.ConfirmPaid(ctx, finished.ID, 999); err != nil {
+		t.Fatalf("confirm paid: %v", err)
+	}
+	paid, err := uc.EnsurePayment(ctx, finished.ID, 1)
+	if err != nil {
+		t.Fatalf("ensure payment on paid order: %v", err)
+	}
+	if paid.PaymentID != 999 {
+		t.Fatalf("payment_id = %d, want 999 (keep original)", paid.PaymentID)
+	}
+	if len(pay.amounts) != 0 {
+		t.Fatalf("payment create calls = %d, want 0", len(pay.amounts))
+	}
+}
 
 // --- 骑行卡结算权益测试 ---
 
@@ -554,7 +679,13 @@ func TestApplyRideCardFreeRideMarksPaid(t *testing.T) {
 	ctx := context.Background()
 
 	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
-	backdateOrder(t, repo, o.ID, 60) // 60 分钟，工作日 fee=350
+	// 30 分钟起步价档（工作日 150 / 周末 180）：卡权益 350 分必能全覆盖，保证走全额免单路径
+	backdateOrder(t, repo, o.ID, 30)
+	stored, err := repo.FindByID(ctx, o.ID)
+	if err != nil {
+		t.Fatalf("find order: %v", err)
+	}
+	fee := biz.CalculateFee(stored.StartTime, 30)
 	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
@@ -563,8 +694,8 @@ func TestApplyRideCardFreeRideMarksPaid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply ride card: %v", err)
 	}
-	if applied.DiscountCent != 350 || applied.RideCardID != 10 {
-		t.Fatalf("discount=%d card=%d, want 350/10", applied.DiscountCent, applied.RideCardID)
+	if applied.DiscountCent != fee || applied.RideCardID != 10 {
+		t.Fatalf("discount=%d card=%d, want %d/10", applied.DiscountCent, applied.RideCardID, fee)
 	}
 	if applied.PayAmount() != 0 {
 		t.Fatalf("pay amount = %d, want 0 (fully covered)", applied.PayAmount())
@@ -590,27 +721,36 @@ func TestApplyRideCardPartialRecreatesPayment(t *testing.T) {
 	ctx := context.Background()
 
 	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
-	backdateOrder(t, repo, o.ID, 150) // 150 分钟，fee=950；卡后应付 100
+	backdateOrder(t, repo, o.ID, 150) // 150 分钟：工作日 fee=950、周末 fee=980，按实际开锁时刻计费
+	stored, err := repo.FindByID(ctx, o.ID)
+	if err != nil {
+		t.Fatalf("find order: %v", err)
+	}
+	fee := biz.CalculateFee(stored.StartTime, 150)
+	wantPay := fee - 850
+	if wantPay < biz.MinChargeCent {
+		wantPay = biz.MinChargeCent
+	}
 	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
-	firstPay := 1 // finish 时创建的支付单编号（fake 从 1 起）
 
 	applied, err := uc.ApplyRideCard(ctx, o.ID, 1)
 	if err != nil {
 		t.Fatalf("apply ride card: %v", err)
 	}
-	if applied.DiscountCent != 850 || applied.PayAmount() != 100 {
-		t.Fatalf("discount=%d pay=%d, want 850/100", applied.DiscountCent, applied.PayAmount())
+	if applied.DiscountCent != 850 || applied.PayAmount() != wantPay {
+		t.Fatalf("discount=%d pay=%d, want 850/%d", applied.DiscountCent, applied.PayAmount(), wantPay)
 	}
 	if applied.PayStatus != biz.OrderPayStatusUnpaid {
 		t.Fatalf("pay status = %d, want unpaid", applied.PayStatus)
 	}
-	if pay.amounts[o.ID] != 100 {
-		t.Fatalf("latest payment amount = %d, want 100", pay.amounts[o.ID])
+	if pay.amounts[o.ID] != wantPay {
+		t.Fatalf("latest payment amount = %d, want %d", pay.amounts[o.ID], wantPay)
 	}
-	if applied.PaymentID == 0 || applied.PaymentID == int64(firstPay) && false {
-		t.Fatalf("payment should be recreated, id=%d", applied.PaymentID)
+	// 卡后应付重建支付单：订单必须指向新的、非零支付单
+	if applied.PaymentID == 0 {
+		t.Fatal("payment should be recreated (non-zero payment_id)")
 	}
 }
 

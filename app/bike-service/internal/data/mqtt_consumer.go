@@ -14,9 +14,9 @@ import (
 	"qingju-bike/app/bike-service/internal/conf"
 )
 
-// StatusReporter 车辆状态上报接口（biz.BikeUseCase 满足）
+// StatusReporter 车锁上报接口（biz.BikeUseCase 满足，走带守卫的 ReportLockStatus）
 type StatusReporter interface {
-	ReportStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
+	ReportLockStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
 }
 
 // MQTTConsumer 车锁 MQTT 上报消费者，实现 kratos Service 生命周期。
@@ -125,7 +125,7 @@ func (m *MQTTConsumer) onMessage(_ pahomqtt.Client, msg pahomqtt.Message) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := m.reporter.ReportStatus(ctx, bikeNo, status, lat, lng); err != nil {
+	if err := m.reporter.ReportLockStatus(ctx, bikeNo, status, lat, lng); err != nil {
 		m.log.Warnf("report status bike %s (topic=%s): %v", bikeNo, msg.Topic(), err)
 	}
 }

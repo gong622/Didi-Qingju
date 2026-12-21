@@ -18,7 +18,8 @@ Page({
     longitude: DEFAULT_CENTER.longitude,
     markers: [],
     polyline: [],
-    includePoints: [],
+    // include-points 空数组会让腾讯地图 jssdk getNorthEast 读 lat 崩溃，空态用 null（不设置属性）
+    includePoints: null,
     pointCount: 0,
     hasFallback: false,
     latestTimeText: '',
@@ -103,7 +104,7 @@ Page({
 
   render(points, latest, fallback) {
     if (!points.length) {
-      this.setData({ markers: [], polyline: [], includePoints: [], pointCount: 0, latestTimeText: '', loaded: true })
+      this.setData({ markers: [], polyline: [], includePoints: null, pointCount: 0, latestTimeText: '', loaded: true })
       return
     }
     const markers = [
@@ -116,10 +117,12 @@ Page({
       markers.push(this.marker(3, latest, '当前'))
     }
     const line = points.map((p) => ({ latitude: p.latitude, longitude: p.longitude }))
+    // 所有点重合（零面积边界）会让地图求视野崩溃，出现位移才画线/拟合视野
+    const spread = points.some((p) => p.latitude !== points[0].latitude || p.longitude !== points[0].longitude)
     this.setData({
       markers,
-      polyline: [{ points: line, color: '#00e6ccff', width: 4, arrowLine: true }],
-      includePoints: line,
+      polyline: spread ? [{ points: line, color: '#00e6ccff', width: 4, arrowLine: true }] : [],
+      includePoints: spread ? line : null,
       // 兜底展示的起终点不计入轨迹点数，空态文案保持提示「无轨迹记录」
       pointCount: fallback ? 0 : points.length,
       hasFallback: !!fallback,
