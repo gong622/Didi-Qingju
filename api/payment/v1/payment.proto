@@ -39,6 +39,15 @@ service PaymentService {
       body: "*"
     };
   }
+
+  // ClosePayment 关闭待支付支付单（业务侧放弃支付，如骑行卡全额抵扣后作废原支付单）；
+  // 仅待支付状态可关闭，已成功/已退款/已关闭拒绝，已关闭幂等返回
+  rpc ClosePayment (ClosePaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/api/v1/payments/{payment_id}/close"
+      body: "*"
+    };
+  }
 }
 
 // Payment 支付单实体
@@ -48,7 +57,7 @@ message Payment {
   int64 user_id = 3;
   string channel = 4;     // wechat / alipay / mock
   int64 amount_cent = 5;
-  int32 status = 6;       // 0=待支付 1=成功 2=失败 3=已退款
+  int32 status = 6;       // 0=待支付 1=成功 2=失败 3=已退款 4=已关闭
   string transaction_id = 7; // 渠道流水号
   int64 created_at = 8;
   int64 paid_at = 9;
@@ -80,4 +89,9 @@ message RefundRequest {
 
 message MockConfirmPaymentRequest {
   int64 payment_id = 1;
+}
+
+message ClosePaymentRequest {
+  int64 payment_id = 1;
+  string reason = 2;      // 关闭原因（记录日志用）
 }

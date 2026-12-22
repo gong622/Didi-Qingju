@@ -106,6 +106,14 @@ func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID i
 	return reply.PaymentId, reply.PayParams, nil
 }
 
+func (c *grpcPaymentClient) ClosePayment(ctx context.Context, paymentID int64, reason string) error {
+	_, err := c.client.ClosePayment(ctx, &paymentv1.ClosePaymentRequest{
+		PaymentId: paymentID,
+		Reason:    reason,
+	})
+	return err
+}
+
 // NewActivityClient 连接 activity-service gRPC；addr 为空返回 (nil, cleanup, nil)。
 func NewActivityClient(ctx context.Context, addr string) (biz.ActivityClient, func(), error) {
 	if addr == "" {

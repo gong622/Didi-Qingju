@@ -132,11 +132,15 @@ func (r *paymentRepository) FindByID(ctx context.Context, id int64) (*biz.Paymen
 }
 
 func (r *paymentRepository) Update(ctx context.Context, p *biz.Payment) error {
+	updates := map[string]interface{}{
+		"status":         p.Status,
+		"transaction_id": p.TransactionID,
+	}
+	// 未支付单（如关闭作废）PaidAt 为零值，写 0000-00-00 会被 MySQL 严格模式拒绝，跳过该列
+	if !p.PaidAt.IsZero() {
+		updates["paid_at"] = p.PaidAt
+	}
 	return r.data.db.WithContext(ctx).Model(&PaymentPO{}).
 		Where("id = ?", p.ID).
-		Updates(map[string]interface{}{
-			"status":         p.Status,
-			"transaction_id": p.TransactionID,
-			"paid_at":        p.PaidAt,
-		}).Error
+		Updates(updates).Error
 }

@@ -3,6 +3,7 @@ package biz
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -124,6 +125,8 @@ type BikeClient interface {
 // PaymentClient payment-service gRPC 客户端接口
 type PaymentClient interface {
 	CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (paymentID int64, payParams string, err error)
+	// ClosePayment 关闭待支付支付单（骑行卡抵扣后作废原支付单）；弱依赖，失败由调用方记日志降级
+	ClosePayment(ctx context.Context, paymentID int64, reason string) error
 }
 
 // CouponInfo 跨服务核销返回的券模板摘要
@@ -419,7 +422,7 @@ func (uc *OrderUseCase) ConfirmPaid(ctx context.Context, orderID, paymentID int6
 // ApplyRideCard 结算时应用骑行卡抵扣（用户在结算页自主选择，与优惠券互斥）：
 // 校验订单归属与状态（已还车、未支付、未用券且未用卡）→ activity 选卡算抵扣并原子扣次 →
 // 全额免单时订单直接置为已支付（无需支付，不建支付单）；部分抵扣时按卡后应付重建支付单
-// （原支付单作废不再被订单引用，mock 环境下不主动关单）。
+// （原待支付单经 payment-service 关闭，关闭失败仅记日志可人工对账）。
 func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64) (*Order, error) {
 	o, err := uc.repo.FindByID(ctx, orderID)
 	if err != nil {
@@ -455,11 +458,14 @@ func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64
 	o.RideCardID = benefit.UserRideCardID
 	o.DiscountCent = discount
 	if o.PayAmount() == 0 {
-		// 骑行卡权益全额免单：无需支付，订单直接结清并弃用还车时预建的支付单
+		// 骑行卡权益全额免单：无需支付，订单直接结清并关闭还车时预建的支付单
 		o.PayStatus = OrderPayStatusPaid
+		stale := o.PaymentID
 		o.PaymentID = 0
+		uc.closeStalePayment(ctx, o.ID, stale, fmt.Sprintf("order %d fully covered by ride card %d", o.ID, o.RideCardID))
 	} else if uc.payment != nil {
-		// 部分抵扣：按卡后应付重建支付单，订单指向新支付单
+		// 部分抵扣：按卡后应付重建支付单，订单指向新支付单，原待支付单关闭
+		stale := o.PaymentID
 		payID, _, err := uc.payment.CreatePayment(ctx, o.ID, o.UserID, "mock", "order", o.PayAmount())
 		if err != nil {
 			uc.log.WithContext(ctx).Errorf("grpc recreate payment for order %d after card: %v", o.ID, err)
@@ -468,6 +474,7 @@ func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64
 			uc.log.WithContext(ctx).Infof("payment %d recreated(pending) for order %d after card (fee=%d discount=%d pay=%d)",
 				payID, o.ID, o.FeeCent, o.DiscountCent, o.PayAmount())
 		}
+		uc.closeStalePayment(ctx, o.ID, stale, fmt.Sprintf("order %d payment recreated after ride card %d discount", o.ID, o.RideCardID))
 	}
 	if err := uc.repo.Update(ctx, o); err != nil {
 		return nil, errors.Internal("apply ride card to order %d: %v", orderID, err)
@@ -475,6 +482,19 @@ func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64
 	uc.log.WithContext(ctx).Infof("ride card %d applied to order %d (discount=%d pay=%d paid=%d)",
 		o.RideCardID, o.ID, o.DiscountCent, o.PayAmount(), o.PayStatus)
 	return o, nil
+}
+
+// closeStalePayment 关闭被骑行卡抵扣替换/作废的待支付支付单（弱依赖：未配置或失败仅记日志，
+// 支付单留在待支付态可人工对账，不影响抵扣主流程）
+func (uc *OrderUseCase) closeStalePayment(ctx context.Context, orderID, paymentID int64, reason string) {
+	if uc.payment == nil || paymentID <= 0 {
+		return
+	}
+	if err := uc.payment.ClosePayment(ctx, paymentID, reason); err != nil {
+		uc.log.WithContext(ctx).Errorf("grpc close stale payment %d for order %d: %v", paymentID, orderID, err)
+		return
+	}
+	uc.log.WithContext(ctx).Infof("stale payment %d closed for order %d (%s)", paymentID, orderID, reason)
 }
 
 // ListByUser 用户订单列表

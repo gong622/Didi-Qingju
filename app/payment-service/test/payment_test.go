@@ -162,6 +162,55 @@ func TestRefundPendingFails(t *testing.T) {
 	}
 }
 
+// 关闭待支付支付单（骑行卡抵扣后作废原支付单场景）
+func TestClosePendingPayment(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+
+	closed, err := uc.Close(ctx, p.ID, "fully covered by ride card")
+	if err != nil {
+		t.Fatalf("close pending payment: %v", err)
+	}
+	if closed.Status != biz.PayStatusClosed {
+		t.Fatalf("status = %d, want closed(4)", closed.Status)
+	}
+	// 幂等：重复关闭直接返回
+	again, err := uc.Close(ctx, p.ID, "duplicate close")
+	if err != nil {
+		t.Fatalf("duplicate close should be idempotent: %v", err)
+	}
+	if again.Status != biz.PayStatusClosed {
+		t.Fatalf("status = %d, want closed(4)", again.Status)
+	}
+	// 关闭后不可再 mock 支付
+	if _, err := uc.MockConfirm(ctx, p.ID); err == nil {
+		t.Fatal("expected mock confirm on closed payment to fail")
+	}
+}
+
+// 已成功/已退款支付单不可关闭，避免误关有效支付单
+func TestClosePaidPaymentFails(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+
+	if _, err := uc.Close(ctx, p.ID, "close paid"); err == nil {
+		t.Fatal("expected close on paid payment to fail")
+	}
+	if _, err := uc.Refund(ctx, p.ID, 300, "refund"); err != nil {
+		t.Fatalf("refund: %v", err)
+	}
+	if _, err := uc.Close(ctx, p.ID, "close refunded"); err == nil {
+		t.Fatal("expected close on refunded payment to fail")
+	}
+}
+
 // fakeActivityClient 记录购卡支付回调调用
 type fakeActivityClient struct {
 	calls [][2]int64 // cardOrderID, paymentID

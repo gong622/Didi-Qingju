@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/errors"
 )
 
 type errNotFound struct{}
@@ -106,6 +107,8 @@ type fakePaymentClient struct {
 	payments map[int64]int64 // orderID -> paymentID
 	amounts  map[int64]int64 // orderID -> amountCent
 	next     int64
+	closed   []int64 // 已关闭的 paymentID（按调用顺序）
+	closeErr error   // 模拟关闭失败（弱依赖降级路径）
 }
 
 func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (int64, string, error) {
@@ -113,6 +116,14 @@ func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID i
 	f.payments[orderID] = f.next
 	f.amounts[orderID] = amountCent
 	return f.next, "mock://pay/x", nil
+}
+
+func (f *fakePaymentClient) ClosePayment(ctx context.Context, paymentID int64, reason string) error {
+	if f.closeErr != nil {
+		return f.closeErr
+	}
+	f.closed = append(f.closed, paymentID)
+	return nil
 }
 
 // fakeActivityClient 内存版 activity-service 客户端：核销返回固定券信息，记录调用。
@@ -703,12 +714,17 @@ func TestApplyRideCardFreeRideMarksPaid(t *testing.T) {
 	if applied.PayStatus != biz.OrderPayStatusPaid {
 		t.Fatalf("pay status = %d, want paid (no payment needed)", applied.PayStatus)
 	}
-	// 还车时预建的支付单应被弃用（订单不再指向它），且不为免单重建支付单
+	// 还车时预建的支付单应被关闭作废（订单不再指向它），且不为免单重建支付单
 	if applied.PaymentID != 0 {
 		t.Fatalf("payment id = %d, want 0 (stale pending payment abandoned)", applied.PaymentID)
 	}
 	if len(pay.amounts) != 1 {
 		t.Fatalf("payment create calls = %d, want 1 (only finish-time)", len(pay.amounts))
+	}
+	// 全额免单：原待支付支付单必须被关闭（status 置已关闭），不得残留待支付
+	staleID := pay.payments[o.ID]
+	if len(pay.closed) != 1 || pay.closed[0] != staleID {
+		t.Fatalf("closed payments = %v, want [%d] (finish-time payment)", pay.closed, staleID)
 	}
 }
 
@@ -734,6 +750,7 @@ func TestApplyRideCardPartialRecreatesPayment(t *testing.T) {
 	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
+	stalePayment := pay.payments[o.ID] // 还车时预建的支付单
 
 	applied, err := uc.ApplyRideCard(ctx, o.ID, 1)
 	if err != nil {
@@ -751,6 +768,40 @@ func TestApplyRideCardPartialRecreatesPayment(t *testing.T) {
 	// 卡后应付重建支付单：订单必须指向新的、非零支付单
 	if applied.PaymentID == 0 {
 		t.Fatal("payment should be recreated (non-zero payment_id)")
+	}
+	// 重建后原待支付单必须被关闭，订单不得再指向它
+	if applied.PaymentID == stalePayment {
+		t.Fatal("order should point to recreated payment, not the stale one")
+	}
+	if len(pay.closed) != 1 || pay.closed[0] != stalePayment {
+		t.Fatalf("closed payments = %v, want [%d] (finish-time payment)", pay.closed, stalePayment)
+	}
+}
+
+// 关闭旧支付单失败（弱依赖降级）：抵扣主流程不受影响，订单正常结清/重建
+func TestApplyRideCardToleratesCloseFailure(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}, closeErr: errors.Internal("payment service down")}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 10, DiscountCent: 350}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	backdateOrder(t, repo, o.ID, 30)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+
+	applied, err := uc.ApplyRideCard(ctx, o.ID, 1)
+	if err != nil {
+		t.Fatalf("apply ride card should tolerate close failure: %v", err)
+	}
+	if applied.PayStatus != biz.OrderPayStatusPaid || applied.PaymentID != 0 {
+		t.Fatalf("pay status=%d payment=%d, want paid/0 (free ride)", applied.PayStatus, applied.PaymentID)
+	}
+	if len(pay.closed) != 0 {
+		t.Fatalf("closed payments = %v, want empty (close failed)", pay.closed)
 	}
 }
 

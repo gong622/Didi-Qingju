@@ -73,3 +73,12 @@ func (s *PaymentService) MockConfirmPayment(ctx context.Context, req *v1.MockCon
 	}
 	return toPaymentPB(p), nil
 }
+
+// ClosePayment 关闭待支付支付单（业务侧放弃支付）
+func (s *PaymentService) ClosePayment(ctx context.Context, req *v1.ClosePaymentRequest) (*v1.Payment, error) {
+	p, err := s.uc.Close(ctx, req.PaymentId, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return toPaymentPB(p), nil
+}

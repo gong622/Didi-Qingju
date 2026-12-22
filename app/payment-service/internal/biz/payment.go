@@ -18,6 +18,7 @@ const (
 	PayStatusSuccess  int32 = 1 // 成功
 	PayStatusFailed   int32 = 2 // 失败
 	PayStatusRefunded int32 = 3 // 已退款
+	PayStatusClosed   int32 = 4 // 已关闭（业务侧放弃支付）
 )
 
 // 支付业务类型（决定支付成功后的回调目标；空按 order 兼容历史调用）
@@ -126,7 +127,7 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 	case PayStatusSuccess:
 		uc.log.WithContext(ctx).Infof("payment %d already paid, mock confirm idempotent", p.ID)
 		return p, nil
-	case PayStatusRefunded, PayStatusFailed:
+	case PayStatusRefunded, PayStatusFailed, PayStatusClosed:
 		return nil, errors.PaymentFailed("payment %d in state %d, cannot confirm", p.ID, p.Status)
 	}
 	p.Status = PayStatusSuccess
@@ -186,5 +187,29 @@ func (uc *PaymentUseCase) Refund(ctx context.Context, id int64, refundAmountCent
 		return nil, errors.Internal("refund payment: %v", err)
 	}
 	uc.log.WithContext(ctx).Infof("payment refunded, id=%d amount=%d reason=%s", p.ID, refundAmountCent, reason)
+	return p, nil
+}
+
+// Close 关闭待支付支付单（业务侧放弃支付，如骑行卡抵扣后作废原支付单）。
+// 仅待支付可关闭；已关闭幂等返回；已成功/已退款/已失败拒绝，避免误关有效支付单。
+func (uc *PaymentUseCase) Close(ctx context.Context, id int64, reason string) (*Payment, error) {
+	p, err := uc.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, errors.PaymentFailed("payment %d not found", id)
+	}
+	switch p.Status {
+	case PayStatusClosed:
+		uc.log.WithContext(ctx).Infof("payment %d already closed, close idempotent", p.ID)
+		return p, nil
+	case PayStatusPending:
+		// 可关闭
+	default:
+		return nil, errors.PaymentFailed("payment %d in state %d, cannot close", p.ID, p.Status)
+	}
+	p.Status = PayStatusClosed
+	if err := uc.repo.Update(ctx, p); err != nil {
+		return nil, errors.Internal("close payment: %v", err)
+	}
+	uc.log.WithContext(ctx).Infof("payment %d closed, amount=%d reason=%s", p.ID, p.AmountCent, reason)
 	return p, nil
 }
