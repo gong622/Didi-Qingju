@@ -9,7 +9,8 @@
     "pages/track/track",
     "pages/report/report",
     "pages/coupon/coupon",
-    "pages/ride-card/ride-card"
+    "pages/ride-card/ride-card",
+    "pages/assistant/assistant"
   ],
   "window": {
     "backgroundTextStyle": "light",

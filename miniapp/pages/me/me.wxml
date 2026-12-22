@@ -46,5 +46,8 @@
     <view class="menu-item" bindtap="goReport">
       <text>故障上报</text><text class="arrow">›</text>
     </view>
+    <view class="menu-item" bindtap="goAssistant">
+      <text>AI 骑行助手</text><text class="arrow">›</text>
+    </view>
   </view>
 </view>

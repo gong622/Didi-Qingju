@@ -1,0 +1,95 @@
+/* AI 骑行助手对话页 */
+page {
+  height: 100%;
+}
+
+.page-assistant {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #f5f6f7;
+}
+
+.page-assistant .chat-list {
+  flex: 1;
+  padding: 24rpx 24rpx 0;
+  box-sizing: border-box;
+}
+
+.page-assistant .chat-row {
+  display: flex;
+  margin-bottom: 24rpx;
+}
+
+.page-assistant .row-user {
+  justify-content: flex-end;
+}
+
+.page-assistant .row-bot {
+  justify-content: flex-start;
+}
+
+.page-assistant .bubble {
+  max-width: 80%;
+  padding: 20rpx 26rpx;
+  border-radius: 20rpx;
+  font-size: 28rpx;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.page-assistant .bubble-user {
+  background: #00e6cc;
+  color: #ffffff;
+  border-top-right-radius: 6rpx;
+}
+
+.page-assistant .bubble-bot {
+  background: #ffffff;
+  color: #333333;
+  border-top-left-radius: 6rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+.page-assistant .quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin: 8rpx 0 24rpx;
+}
+
+.page-assistant .quick-item {
+  background: #ffffff;
+  border: 2rpx solid #00e6cc;
+  color: #00a896;
+  font-size: 24rpx;
+  padding: 12rpx 24rpx;
+  border-radius: 32rpx;
+}
+
+.page-assistant .list-bottom {
+  height: 24rpx;
+}
+
+.page-assistant .input-bar {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+}
+
+.page-assistant .chat-input {
+  flex: 1;
+  height: 72rpx;
+  padding: 0 24rpx;
+  background: #f5f6f7;
+  border-radius: 36rpx;
+  font-size: 28rpx;
+}
+
+.page-assistant .send-btn {
+  background-color: #00e6cc;
+  border-radius: 36rpx;
+  padding: 0 28rpx;
+}

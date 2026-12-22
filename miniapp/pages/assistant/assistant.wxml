@@ -1,0 +1,20 @@
+<view class="page-assistant">
+  <scroll-view class="chat-list" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
+    <view wx:for="{{messages}}" wx:key="id" id="{{item.id}}"
+      class="chat-row {{item.role === 'user' ? 'row-user' : 'row-bot'}}">
+      <view class="bubble {{item.role === 'user' ? 'bubble-user' : 'bubble-bot'}}">{{item.content}}</view>
+    </view>
+    <view class="quick" wx:if="{{messages.length <= 1}}">
+      <view class="quick-item" wx:for="{{quickAsks}}" wx:key="*this" bindtap="onQuickTap" data-idx="{{index}}">{{item}}</view>
+    </view>
+    <view class="list-bottom"></view>
+  </scroll-view>
+
+  <view class="input-bar">
+    <input class="chat-input" placeholder="输入你的问题…" value="{{input}}"
+      bindinput="onInput" confirm-type="send" bindconfirm="onSendTap" disabled="{{sending}}" />
+    <button class="send-btn" type="primary" size="mini" bindtap="onSendTap" disabled="{{sending || !input}}">
+      {{sending ? '…' : '发送'}}
+    </button>
+  </view>
+</view>

@@ -158,4 +158,18 @@ const payment = {
   }
 }
 
-module.exports = { auth, user, bike, order, location, payment, operation, activity }
+// --- AI 骑行助手（ai-service 8107）---
+const assistant = {
+  // conversationId 传 0 或不传=新建会话；返回 { conversation_id, reply, tool_traces, degraded }
+  chat(conversationId, message) {
+    return api.post('/assistant/chat', { conversation_id: conversationId || 0, message })
+  },
+  conversations(pageNum) {
+    return api.get('/assistant/conversations', pageQuery(pageNum))
+  },
+  messages(conversationId) {
+    return api.get('/assistant/conversations/' + conversationId + '/messages')
+  }
+}
+
+module.exports = { auth, user, bike, order, location, payment, operation, activity, assistant }

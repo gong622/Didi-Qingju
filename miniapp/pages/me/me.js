@@ -199,6 +199,10 @@ Page({
     wx.navigateTo({ url: '/pages/report/report' })
   },
 
+  goAssistant() {
+    wx.navigateTo({ url: '/pages/assistant/assistant' })
+  },
+
   goOrders() {
     // 订单页已移出 tabBar，改用普通页面跳转
     wx.navigateTo({ url: '/pages/order/order' })
