@@ -1,0 +1,43 @@
+# ai-service 基础配置（AI 骑行助手）
+server:
+  http:
+    addr: 0.0.0.0:8107
+    timeout: 30   # LLM 回复较慢，HTTP 超时放宽到 30s
+  grpc:
+    addr: 0.0.0.0:9107
+    timeout: 10
+
+data:
+  database:
+    driver: mysql
+    source: "root:root123@tcp(127.0.0.1:3306)/qingju_ai?charset=utf8mb4&parseTime=True&loc=Local"
+    max_open_conns: 10
+    max_idle_conns: 10
+    debug: false
+
+auth:
+  secret: "qingju-user-secret-change-me"
+  expire_seconds: 86400
+  issuer: "qingju-bike"
+
+# 服务间 gRPC 依赖（本地开发地址；空地址=未启用，对应工具自动降级）
+clients:
+  order_addr: "127.0.0.1:9102"
+  payment_addr: "127.0.0.1:9103"
+  bike_addr: "127.0.0.1:9101"
+  activity_addr: "127.0.0.1:9106"
+  operation_addr: "127.0.0.1:9105"
+
+# 大模型接入（OpenAI 兼容协议，自动拼接 /chat/completions）。
+# base_url/api_key/model 任一为空即视为未接入：接口可用，回复走内置 FAQ 兜底。
+# 示例（DeepSeek）：base_url: "https://api.deepseek.com/v1"，model: "deepseek-chat"
+# 示例（通义）：base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"，model: "qwen-plus"
+llm:
+  base_url: ""
+  api_key: ""
+  model: ""
+  timeout_seconds: 20      # 单次请求超时
+  max_tool_rounds: 5       # 单次对话最大工具调用轮数
+  max_history_messages: 20 # 送入模型的历史消息窗口
+  system_prompt: ""        # 留空使用内置系统提示词
+  fallback_reply: ""       # 留空使用内置兜底回复

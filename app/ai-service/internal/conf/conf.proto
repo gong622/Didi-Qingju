@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package kratos.api;
+
+option go_package = "qingju-bike/app/ai-service/internal/conf;conf";
+
+// Bootstrap 服务启动配置总入口（对应 configs/config*.yaml）
+message Bootstrap {
+  Server server = 1;
+  Data data = 2;
+  Auth auth = 3;
+  Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写，空地址=未启用该工具）
+  LLM llm = 5;         // 大模型接入（OpenAI 兼容协议）
+}
+
+// LLM 大模型接入配置（OpenAI 兼容 /chat/completions）
+message LLM {
+  string base_url = 1;            // 如 https://api.deepseek.com/v1（自动拼接 /chat/completions）
+  string api_key = 2;             // 为空视为未配置，走内置 FAQ 兜底回复
+  string model = 3;               // 如 deepseek-chat / qwen-plus
+  int32 timeout_seconds = 4;      // 单次请求超时，默认 20
+  int32 max_tool_rounds = 5;      // 单次对话最大工具调用轮数，默认 5
+  int32 max_history_messages = 6; // 送入模型的历史消息窗口，默认 20（system 常驻）
+  string system_prompt = 7;       // 覆盖内置系统提示词（可选）
+  string fallback_reply = 8;      // LLM 不可用时的兜底回复（可选）
+}
+
+// Clients 服务间 gRPC 依赖地址
+message Clients {
+  string order_addr = 1;     // order-service gRPC
+  string payment_addr = 2;   // payment-service gRPC
+  string bike_addr = 3;      // bike-service gRPC
+  string activity_addr = 4;  // activity-service gRPC
+  string operation_addr = 5; // operation-service gRPC
+}
+
+message Server {
+  message HTTP {
+    string addr = 1;    // 监听地址，如 0.0.0.0:8000
+    int64 timeout = 2;  // 请求超时（秒）
+  }
+  message GRPC {
+    string addr = 1;
+    int64 timeout = 2;
+  }
+  HTTP http = 1;
+  GRPC grpc = 2;
+}
+
+message Data {
+  message Database {
+    string driver = 1;           // 目前固定 mysql
+    string source = 2;           // DSN
+    int32 max_open_conns = 3;
+    int32 max_idle_conns = 4;
+    bool debug = 5;
+  }
+  Database database = 1;
+}
+
+message Auth {
+  string secret = 1;         // JWT 签名密钥
+  int64 expire_seconds = 2;  // token 有效期（秒）
+  string issuer = 3;
+}

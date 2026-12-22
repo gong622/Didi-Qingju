@@ -53,9 +53,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 	return toOrderPB(o), nil
 }
 
-// GetOrder 查询订单
+// GetOrder 查询订单（用户 ID 优先取 JWT，兼容内部 gRPC 调用传入）
 func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Get(ctx, req.OrderId, pkgauth.UserID(ctx))
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	o, err := s.uc.Get(ctx, req.OrderId, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +122,12 @@ func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrder
 			pageSize = req.Page.PageSize
 		}
 	}
-	orders, total, err := s.uc.ListByUser(ctx, pkgauth.UserID(ctx), int(pageNum), int(pageSize))
+	// 用户 ID 优先取 JWT，兼容内部 gRPC 调用传入（如 ai-service 工具查询）
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	orders, total, err := s.uc.ListByUser(ctx, userID, int(pageNum), int(pageSize))
 	if err != nil {
 		return nil, err
 	}

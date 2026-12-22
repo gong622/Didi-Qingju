@@ -7,7 +7,7 @@
 #   make docker       # 构建全部服务镜像
 #   make infra        # 启动本地基础设施（mysql/redis/kafka）
 
-SERVICES := user-service bike-service order-service payment-service location-service operation-service activity-service
+SERVICES := user-service bike-service order-service payment-service location-service operation-service activity-service ai-service
 BIN_DIR := bin
 
 .PHONY: proto build test run docker infra clean help

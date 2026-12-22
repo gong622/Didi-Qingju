@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package ai.v1;
+
+option go_package = "qingju-bike/api/ai/v1;v1";
+
+import "google/api/annotations.proto";
+import "api/common/v1/common.proto";
+
+// AssistantService AI 骑行助手：自然语言对话 + 工具调用（经 gRPC 查询各业务服务）。
+// 用户身份一律由服务端从 JWT 注入，模型与请求体不可指定 user_id，杜绝越权。
+service AssistantService {
+  // Chat 发送一条用户消息，返回助手回复（服务端内部完成多轮工具调用，非流式）
+  rpc Chat (ChatRequest) returns (ChatReply) {
+    option (google.api.http) = {
+      post: "/api/v1/assistant/chat"
+      body: "*"
+    };
+  }
+
+  // ListConversations 用户的历史会话列表
+  rpc ListConversations (ListConversationsRequest) returns (ListConversationsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/assistant/conversations"
+    };
+  }
+
+  // ListMessages 会话内消息列表（仅会话归属人可查）
+  rpc ListMessages (ListMessagesRequest) returns (ListMessagesReply) {
+    option (google.api.http) = {
+      get: "/api/v1/assistant/conversations/{conversation_id}/messages"
+    };
+  }
+}
+
+// ChatRequest 对话请求
+message ChatRequest {
+  int64 conversation_id = 1; // 0=新建会话
+  string message = 2;        // 用户消息，非空
+}
+
+// ToolTrace 本次回复经历的一次工具调用（调试与前端折叠展示用）
+message ToolTrace {
+  string name = 1;      // 工具名
+  string arguments = 2; // 模型给出的 JSON 参数
+  bool ok = 3;          // 执行是否成功
+}
+
+// ChatReply 对话响应
+message ChatReply {
+  int64 conversation_id = 1;
+  string reply = 2;
+  repeated ToolTrace tool_traces = 3;
+  bool degraded = 4; // true=LLM 不可用，返回的是内置 FAQ 兜底回复
+}
+
+// Conversation 会话实体
+message Conversation {
+  int64 conversation_id = 1;
+  string title = 2;
+  int64 created_at = 3; // Unix 秒
+  int64 updated_at = 4;
+}
+
+message ListConversationsRequest {
+  common.v1.PageRequest page = 1;
+}
+
+message ListConversationsReply {
+  repeated Conversation conversations = 1;
+  common.v1.PageResponse page = 2;
+}
+
+// Message 消息实体（不含中间态工具消息，仅 user / assistant）
+message Message {
+  int64 message_id = 1;
+  string role = 2;    // user / assistant
+  string content = 3;
+  int64 created_at = 4; // Unix 秒
+}
+
+message ListMessagesRequest {
+  int64 conversation_id = 1;
+}
+
+message ListMessagesReply {
+  repeated Message messages = 1;
+}
