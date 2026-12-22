@@ -9,6 +9,16 @@ const CARBON_KG_PER_KM = 0.25
 // 演示中心（轨迹与起终点均不可用时地图兜底）
 const DEFAULT_CENTER = { latitude: 34.786949, longitude: 113.687119 }
 
+// 视野兜底矩形（±0.0005° ≈ 50m）：绑定 null 或空数组都会让腾讯地图 jssdk
+// getNorthEast 读 lat 崩溃（渲染层报错），单点/重合点时也必须下发非零面积数组
+function boundsBox(center) {
+  const d = 0.0005
+  return [
+    { latitude: center.latitude - d, longitude: center.longitude - d },
+    { latitude: center.latitude + d, longitude: center.longitude + d }
+  ]
+}
+
 function feeText(cent) {
   return (cent / 100).toFixed(2)
 }
@@ -36,8 +46,8 @@ Page({
     longitude: DEFAULT_CENTER.longitude,
     markers: [],
     polyline: [],
-    // include-points 下发空数组会让腾讯地图 jssdk getNorthEast 读 lat 崩溃，空态必须为 null（不设置属性）
-    includePoints: null,
+    // 视野必须始终为合法数组（初始用兜底矩形），绑 null 会让地图 getNorthEast 崩溃
+    includePoints: boundsBox(DEFAULT_CENTER),
     distText: ''
   },
 
@@ -220,11 +230,11 @@ Page({
         longitude: points[0].longitude,
         markers,
         polyline: [],
-        includePoints: null,
+        includePoints: boundsBox(points[0]),
         distText: '',
         carbonText: ''
       }
-      // 所有点重合（零面积边界）同样会让地图求视野崩溃，出现位移才画线/拟合视野
+      // 所有点重合（零面积边界）同样会让地图求视野崩溃，重合时用微小兜底矩形
       const spread = points.some((p) => p.latitude !== points[0].latitude || p.longitude !== points[0].longitude)
       if (points.length > 1 && spread) {
         const line = points.map((p) => ({ latitude: p.latitude, longitude: p.longitude }))

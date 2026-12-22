@@ -11,6 +11,16 @@ function isCoord(lat, lng) {
     Math.abs(lat) <= 90 && Math.abs(lng) <= 180
 }
 
+// 视野兜底矩形（±0.0005° ≈ 50m）：绑定 null 或空数组都会让腾讯地图 jssdk
+// getNorthEast 读 lat 崩溃（渲染层报错），单点/重合点时也必须下发非零面积数组
+function boundsBox(center) {
+  const d = 0.0005
+  return [
+    { latitude: center.latitude - d, longitude: center.longitude - d },
+    { latitude: center.latitude + d, longitude: center.longitude + d }
+  ]
+}
+
 Page({
   data: {
     orderId: 0,
@@ -18,8 +28,8 @@ Page({
     longitude: DEFAULT_CENTER.longitude,
     markers: [],
     polyline: [],
-    // include-points 空数组会让腾讯地图 jssdk getNorthEast 读 lat 崩溃，空态用 null（不设置属性）
-    includePoints: null,
+    // 视野必须始终为合法数组（初始用兜底矩形），绑 null 会让地图 getNorthEast 崩溃
+    includePoints: boundsBox(DEFAULT_CENTER),
     pointCount: 0,
     hasFallback: false,
     latestTimeText: '',
@@ -104,7 +114,7 @@ Page({
 
   render(points, latest, fallback) {
     if (!points.length) {
-      this.setData({ markers: [], polyline: [], includePoints: null, pointCount: 0, latestTimeText: '', loaded: true })
+      this.setData({ markers: [], polyline: [], includePoints: boundsBox(DEFAULT_CENTER), pointCount: 0, latestTimeText: '', loaded: true })
       return
     }
     const markers = [
@@ -117,12 +127,12 @@ Page({
       markers.push(this.marker(3, latest, '当前'))
     }
     const line = points.map((p) => ({ latitude: p.latitude, longitude: p.longitude }))
-    // 所有点重合（零面积边界）会让地图求视野崩溃，出现位移才画线/拟合视野
+    // 所有点重合（零面积边界）会让地图求视野崩溃，重合时用微小兜底矩形
     const spread = points.some((p) => p.latitude !== points[0].latitude || p.longitude !== points[0].longitude)
     this.setData({
       markers,
       polyline: spread ? [{ points: line, color: '#00e6ccff', width: 4, arrowLine: true }] : [],
-      includePoints: spread ? line : null,
+      includePoints: spread ? line : boundsBox(points[0]),
       // 兜底展示的起终点不计入轨迹点数，空态文案保持提示「无轨迹记录」
       pointCount: fallback ? 0 : points.length,
       hasFallback: !!fallback,
