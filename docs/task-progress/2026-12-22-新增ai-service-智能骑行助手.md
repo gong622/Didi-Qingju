@@ -31,9 +31,10 @@
 
 - `go build ./...`、`go vet ./app/ai-service/...` 全部通过。
 - `go test ./app/ai-service/... ./app/order-service/...` 全部通过（含 order-service 回归）。
-- 端到端联调待运行态执行：`make infra` 后逐个 `make run SVC=...` 拉起 user/order/bike/activity/operation/ai-service，登录拿 token 后 `POST :8107/api/v1/assistant/chat` 验证（未配 Key 时验证兜底；配置 DeepSeek Key 后验证工具调用）。
+- 端到端联调已执行（2026-12-22 日检会话）：`qingju_ai` 库补建后拉起 ai-service（bin/ai-service.exe，-conf app/ai-service/configs），经网关 8088 → nginx → 8107 实测 `POST /api/v1/assistant/chat`（兜底回复 + `degraded=true`，文案为 `defaultFallbackReply`）、`GET /api/v1/assistant/conversations`、`GET /api/v1/assistant/conversations/{id}/messages` 全部 200，会话与消息落库正常；直连 8107 同样通过。日检脚本已纳入 ai=8107 与 assistant 路由（9/9 PASS）。
 
 ## 遗留事项
 
-- [ ] 配置真实 LLM Key 后做端到端联调（含小程序开发者工具）。
+- [ ] 配置真实 LLM Key 后做端到端联调（含小程序开发者工具，验证工具调用链路）。
+- [x] 未配 Key 时的运行态兜底链路联调（2026-12-22 已完成，见验证结果）。
 - [ ] 上线前评估：对话接口限流、内容安全、LLM 用量统计（见技术方案自检报告）。
