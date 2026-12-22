@@ -42,6 +42,7 @@ $routes = @(
     @{ u = '/api/v1/orders';                            m = 'GET'  }
     @{ u = '/api/v1/coupons';                           m = 'GET'  }
     @{ u = '/api/v1/work-orders';                       m = 'GET'  }
+    @{ u = '/api/v1/assistant/conversations';           m = 'GET'  }
     @{ u = '/api/v1/auth/login';                        m = 'POST' }
 )
 $gwFail = @()
@@ -62,7 +63,7 @@ else { Add-Result '网关路由矩阵' 'FAIL' ("502/超时: " + ($gwFail -join '
 # ---------- 2. 后端服务 8100~8106 ----------
 $svcPorts = [ordered]@{
     'user' = 8100; 'bike' = 8101; 'order' = 8102; 'payment' = 8103
-    'location' = 8104; 'operation' = 8105; 'activity' = 8106
+    'location' = 8104; 'operation' = 8105; 'activity' = 8106; 'ai' = 8107
 }
 $svcFail = @()
 foreach ($k in $svcPorts.Keys) {
@@ -78,7 +79,7 @@ foreach ($k in $svcPorts.Keys) {
     if (-not $listening) { $svcFail += ("{0}:{1} 端口未监听(需手动拉起 bin/{0}-service.exe)" -f $k, $p) }
     elseif ($health -ne 200) { $svcFail += ("{0}:{1} healthz={2}" -f $k, $p, $health) }
 }
-if ($svcFail.Count -eq 0) { Add-Result '后端服务(7个)' 'PASS' '端口监听且 healthz 全 200' }
+if ($svcFail.Count -eq 0) { Add-Result '后端服务(8个)' 'PASS' '端口监听且 healthz 全 200' }
 else { Add-Result '后端服务(7个)' 'FAIL' ($svcFail -join '; ') }
 
 # ---------- 3. MySQL 连接健康 ----------
