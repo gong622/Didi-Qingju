@@ -8,8 +8,127 @@ page {
   flex-direction: column;
   height: 100vh;
   background: #f5f6f7;
+  position: relative;
 }
 
+/* 顶栏：新会话 / 当前标题 / 历史 */
+.page-assistant .top-bar {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 24rpx;
+  background: #ffffff;
+  border-bottom: 2rpx solid #ececec;
+}
+
+.page-assistant .top-title {
+  flex: 1;
+  text-align: center;
+  font-size: 28rpx;
+  color: #333333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-assistant .top-btn {
+  flex-shrink: 0;
+  font-size: 26rpx;
+  color: #00a896;
+  padding: 8rpx 20rpx;
+  border: 2rpx solid #00e6cc;
+  border-radius: 28rpx;
+}
+
+/* 历史会话抽屉 */
+.page-assistant .history-mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 10;
+}
+
+.page-assistant .history-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 68%;
+  background: #ffffff;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  border-radius: 24rpx 0 0 24rpx;
+  overflow: hidden;
+}
+
+.page-assistant .history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 28rpx 20rpx;
+}
+
+.page-assistant .history-title {
+  font-size: 30rpx;
+  font-weight: bold;
+  color: #333333;
+}
+
+.page-assistant .history-close {
+  font-size: 32rpx;
+  color: #999999;
+  padding: 8rpx;
+}
+
+.page-assistant .history-list {
+  flex: 1;
+  padding: 0 28rpx;
+  box-sizing: border-box;
+}
+
+.page-assistant .history-item {
+  padding: 24rpx 20rpx;
+  border-bottom: 2rpx solid #f0f0f0;
+  border-radius: 12rpx;
+}
+
+.page-assistant .history-active {
+  background: #e6fffb;
+}
+
+.page-assistant .history-name {
+  font-size: 28rpx;
+  color: #333333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-assistant .history-time {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #999999;
+}
+
+.page-assistant .history-empty {
+  padding: 60rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: #999999;
+}
+
+.page-assistant .history-more {
+  padding: 24rpx 0 40rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #00a896;
+}
+
+/* 对话列表 */
 .page-assistant .chat-list {
   flex: 1;
   padding: 24rpx 24rpx 0;
@@ -29,8 +148,18 @@ page {
   justify-content: flex-start;
 }
 
-.page-assistant .bubble {
+.page-assistant .bubble-col {
   max-width: 80%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.page-assistant .row-user .bubble-col {
+  align-items: flex-end;
+}
+
+.page-assistant .bubble {
   padding: 20rpx 26rpx;
   border-radius: 20rpx;
   font-size: 28rpx;
@@ -49,6 +178,13 @@ page {
   color: #333333;
   border-top-left-radius: 6rpx;
   box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05);
+}
+
+/* 工具调用轨迹 */
+.page-assistant .trace {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #999999;
 }
 
 .page-assistant .quick {

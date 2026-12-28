@@ -1,8 +1,36 @@
 <view class="page-assistant">
+  <view class="top-bar">
+    <view class="top-btn" bindtap="onNewChat">＋ 新会话</view>
+    <view class="top-title">{{currentTitle}}</view>
+    <view class="top-btn" bindtap="onToggleHistory">历史</view>
+  </view>
+
+  <!-- 历史会话抽屉 -->
+  <view class="history-mask" wx:if="{{showHistory}}" bindtap="onToggleHistory"></view>
+  <view class="history-panel" wx:if="{{showHistory}}">
+    <view class="history-head">
+      <text class="history-title">历史会话</text>
+      <text class="history-close" bindtap="onToggleHistory">✕</text>
+    </view>
+    <scroll-view class="history-list" scroll-y>
+      <view wx:for="{{conversations}}" wx:key="id"
+        class="history-item {{item.id === conversationId ? 'history-active' : ''}}"
+        bindtap="onConversationTap" data-idx="{{index}}">
+        <view class="history-name">{{item.title}}</view>
+        <view class="history-time">{{item.time}}</view>
+      </view>
+      <view class="history-empty" wx:if="{{!historyLoading && !conversations.length}}">暂无历史会话</view>
+      <view class="history-more" wx:if="{{hasMoreHistory}}" bindtap="onLoadMoreHistory">加载更多</view>
+    </scroll-view>
+  </view>
+
   <scroll-view class="chat-list" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
     <view wx:for="{{messages}}" wx:key="id" id="{{item.id}}"
       class="chat-row {{item.role === 'user' ? 'row-user' : 'row-bot'}}">
-      <view class="bubble {{item.role === 'user' ? 'bubble-user' : 'bubble-bot'}}">{{item.content}}</view>
+      <view class="bubble-col">
+        <view class="bubble {{item.role === 'user' ? 'bubble-user' : 'bubble-bot'}}">{{item.content}}</view>
+        <view class="trace" wx:if="{{item.traces}}">{{item.traces}}</view>
+      </view>
     </view>
     <view class="quick" wx:if="{{messages.length <= 1}}">
       <view class="quick-item" wx:for="{{quickAsks}}" wx:key="*this" bindtap="onQuickTap" data-idx="{{index}}">{{item}}</view>

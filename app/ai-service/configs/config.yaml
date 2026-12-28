@@ -32,6 +32,7 @@ clients:
 # base_url/api_key/model 任一为空即视为未接入：接口可用，回复走内置 FAQ 兜底。
 # 示例（DeepSeek）：base_url: "https://api.deepseek.com/v1"，model: "deepseek-chat"
 # 示例（通义）：base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"，model: "qwen-plus"
+# 真实密钥放 config.dev.yaml（已 gitignore，不入库）；此处留空即走内置 FAQ 兜底
 llm:
   base_url: ""
   api_key: ""

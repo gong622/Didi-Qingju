@@ -35,6 +35,18 @@
 
 ## 遗留事项
 
-- [ ] 配置真实 LLM Key 后做端到端联调（含小程序开发者工具，验证工具调用链路）。
+- [x] 配置真实 LLM Key 后做端到端联调（2026-12-22 完成，见下）。
 - [x] 未配 Key 时的运行态兜底链路联调（2026-12-22 已完成，见验证结果）。
+- [ ] 小程序 pages/assistant 在微信开发者工具中实测一轮。
 - [ ] 上线前评估：对话接口限流、内容安全、LLM 用量统计（见技术方案自检报告）。
+
+## 真实 LLM 端到端联调（2026-12-22 补充）
+
+- Key 配置：`app/ai-service/configs/config.yaml` 的 `llm` 段（base_url `https://api.deepseek.com/v1`、model `deepseek-flash`、api_key 本地填入**未提交**，勿提交密钥）。该 Key 下可用模型仅 `deepseek-flash` / `deepseek-v4-pro`（无 `deepseek-chat`）。
+- 运行态：8100~8107 七服务（bin/ 下二进制后台运行）健康检查全部 UP，测试账号 13800001111/secret123 登录。
+- 实测结果（直连 8107）：
+  1. 查订单 → `get_my_orders` 真实调用 order-service，返回 10 条真实订单，模型组织为金额换算后的中文表格（4.2s）。
+  2. 附近找车（带经纬度）→ `get_nearby_bikes` 两轮调用（默认 2km → 自主扩 5km），无车时正确给出建议而非编造。
+  3. 未登录请求 → 401。
+  4. 同会话追问"查还车点" → 上下文延续正确，`list_park_points` 返回 14 个真实还车点并结合上文位置分析。
+  5. `GET /api/v1/assistant/conversations` 会话列表与标题截断正常。
