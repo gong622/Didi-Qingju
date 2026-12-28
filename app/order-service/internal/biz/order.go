@@ -127,6 +127,10 @@ type PaymentClient interface {
 	CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (paymentID int64, payParams string, err error)
 	// ClosePayment 关闭待支付支付单（骑行卡抵扣后作废原支付单）；弱依赖，失败由调用方记日志降级
 	ClosePayment(ctx context.Context, paymentID int64, reason string) error
+	// QueryDeposit 查询用户是否已缴押金（押金在存）。开锁建单前置强校验：调用失败同样拦截，不放行
+	QueryDeposit(ctx context.Context, userID int64) (bool, error)
+	// ReleaseDeposit 退还用户押金（全额退）。订单正常结算后调用；弱依赖，失败由调用方记日志待补偿
+	ReleaseDeposit(ctx context.Context, userID int64, reason string) error
 }
 
 // CouponInfo 跨服务核销返回的券模板摘要
@@ -280,6 +284,17 @@ func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string,
 			return nil, errors.OutOfFence("当前位置不在运营区内，无法开锁")
 		}
 	}
+	// 押金强校验：未缴押金（或 payment-service 不可用）拒绝开锁，防资损；
+	// payment 客户端未配置（clients.payment_addr 为空）视为未启用押金能力，跳过校验便于单服务联调
+	if uc.payment != nil {
+		held, err := uc.payment.QueryDeposit(ctx, userID)
+		if err != nil {
+			return nil, errors.Internal("query deposit: %v", err)
+		}
+		if !held {
+			return nil, errors.DepositRequired("")
+		}
+	}
 	o := &Order{
 		ID:             idgen.Next(),
 		UserID:         userID,
@@ -416,7 +431,22 @@ func (uc *OrderUseCase) ConfirmPaid(ctx context.Context, orderID, paymentID int6
 		return nil, errors.Internal("confirm order paid: %v", err)
 	}
 	uc.log.WithContext(ctx).Infof("order %d marked paid, payment_id=%d", orderID, paymentID)
+	// 订单正常结算（车费支付成功）→ 自动退还押金（弱依赖：失败仅记日志，押金保留待补偿）
+	uc.releaseDepositAfterSettle(ctx, o)
 	return o, nil
+}
+
+// releaseDepositAfterSettle 订单正常结清后自动退还押金（弱依赖：payment 未配置或失败仅记日志，
+// 押金保持已缴态，可由下次结算回调或人工补偿）
+func (uc *OrderUseCase) releaseDepositAfterSettle(ctx context.Context, o *Order) {
+	if uc.payment == nil {
+		return
+	}
+	if err := uc.payment.ReleaseDeposit(ctx, o.UserID, fmt.Sprintf("order %d settled", o.ID)); err != nil {
+		uc.log.WithContext(ctx).Errorf("grpc release deposit for user %d (order %d): %v", o.UserID, o.ID, err)
+		return
+	}
+	uc.log.WithContext(ctx).Infof("deposit released for user %d after order %d settled", o.UserID, o.ID)
 }
 
 // ApplyRideCard 结算时应用骑行卡抵扣（用户在结算页自主选择，与优惠券互斥）：
@@ -463,6 +493,8 @@ func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64
 		stale := o.PaymentID
 		o.PaymentID = 0
 		uc.closeStalePayment(ctx, o.ID, stale, fmt.Sprintf("order %d fully covered by ride card %d", o.ID, o.RideCardID))
+		// 订单同样已正常结清 → 自动退还押金
+		uc.releaseDepositAfterSettle(ctx, o)
 	} else if uc.payment != nil {
 		// 部分抵扣：按卡后应付重建支付单，订单指向新支付单，原待支付单关闭
 		stale := o.PaymentID

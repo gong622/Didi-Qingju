@@ -34,6 +34,9 @@
   </view>
 
   <view class="menu" wx:if="{{logged}}">
+    <view class="menu-item deposit-row" wx:if="{{depositText}}">
+      <text>用车押金</text><text class="deposit-value">{{depositText}}</text>
+    </view>
     <view class="menu-item" bindtap="goOrders">
       <text>我的订单</text><text class="arrow">›</text>
     </view>

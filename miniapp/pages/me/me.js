@@ -16,7 +16,8 @@ Page({
     showNickEdit: false,
     nickInput: '',
     debugPhone: '',
-    debugPassword: ''
+    debugPassword: '',
+    depositText: ''
   },
 
   onShow() {
@@ -24,9 +25,18 @@ Page({
     this.setData({ logged })
     if (logged) {
       this.loadProfile()
+      this.loadDepositStatus()
     } else {
-      this.setData({ nickname: '', userId: '', phone: '', memberSinceText: '' })
+      this.setData({ nickname: '', userId: '', phone: '', memberSinceText: '', depositText: '' })
     }
+  },
+
+  // 押金状态（已缴 99 元 / 未缴纳；订单结算后自动退还）
+  loadDepositStatus() {
+    api.payment.depositStatus().then((d) => {
+      const depositText = d.status === 'HELD' ? '已缴纳 ¥99.00（结算后自动退还）' : '未缴纳'
+      this.setData({ depositText })
+    }).catch(() => {})
   },
 
   // 拉取用户资料（昵称 / 手机号 / 注册时间）

@@ -1,7 +1,11 @@
-// 扫码用车页：wx.scanCode 识别车辆编号 → 开锁前确认 → 创建订单进骑行页
+// 扫码用车页：wx.scanCode 识别车辆编号 → 开锁前确认 → 押金校验 → 创建订单进骑行页
 // 编号开锁兜底入口也在本页（首页不再提供手输面板）
 const ride = require('../../services/ride')
 const pricing = require('../../services/pricing')
+const api = require('../../services/api')
+
+// 押金金额（分）：99 元
+const DEPOSIT_AMOUNT_CENT = 9900
 
 // 开锁前确认项（短句，说后果不说规则）
 const CONFIRM_ITEMS = [
@@ -18,7 +22,13 @@ Page({
     confirmVisible: false,
     pendingBikeNo: '',
     confirmItems: CONFIRM_ITEMS,
-    priceLine: ''
+    priceLine: '',
+    // 押金缴纳层（未缴押金时拦截展示）
+    depositVisible: false,
+    depositPaying: false,
+    depositAmountText: '99.00',
+    // 押金层打开时捕获的车辆编号（独立于 pendingBikeNo，避免中途被清空导致续跑开锁丢车号）
+    depositBikeNo: ''
   },
 
   onLoad(options) {
@@ -63,7 +73,9 @@ Page({
     const tier = pricing.feeTier(Math.floor(Date.now() / 1000))
     this.setData({
       pendingBikeNo: bikeNo,
+      depositBikeNo: bikeNo,
       confirmVisible: true,
+      depositVisible: false,
       priceLine: '起步 ¥' + pricing.feeText(tier.base) + ' / ' + tier.baseMin + '分钟 · 超出后每 ' + tier.unitMin + ' 分钟 ¥' + pricing.feeText(tier.unit)
     })
   },
@@ -85,6 +97,7 @@ Page({
     })
   },
 
+  // 开锁主流程：先校验押金（未缴弹押金层），已缴才走预检 + 建单
   unlock(bikeNo) {
     if (!bikeNo) {
       wx.showToast({ title: '未识别到车辆编号', icon: 'none' })
@@ -93,16 +106,91 @@ Page({
     if (this.data.loading) return
     this.setData({ loading: true })
     wx.showLoading({ title: '开锁中', mask: true })
+    api.payment.depositStatus().then((d) => {
+      if (d.status === 'HELD') {
+        this.doUnlock(bikeNo)
+        return
+      }
+      // 未缴押金：隐藏确认层，弹押金缴纳层（捕获车号供缴费后续跑开锁）
+      wx.hideLoading()
+      this.setData({ loading: false, confirmVisible: false, depositVisible: true, depositBikeNo: bikeNo })
+    }).catch((err) => {
+      console.error('[scan] deposit status failed', err)
+      wx.hideLoading()
+      this.setData({ loading: false, confirmVisible: false })
+    })
+  },
+
+  // 预检车辆并建单（showLoading 由本方法自管，可从押金缴纳成功后直接续跑）
+  doUnlock(bikeNo) {
+    wx.showLoading({ title: '开锁中', mask: true })
     ride.getLocation().then((pos) => {
       ride.unlock(bikeNo, pos).then(() => {
         wx.hideLoading()
         wx.redirectTo({ url: '/pages/riding/riding' })
-      }).catch(() => {
+      }).catch((err) => {
+        console.error('[scan] unlock failed', err)
         wx.hideLoading()
-        this.setData({ confirmVisible: false, pendingBikeNo: '' })
+        this.setData({ loading: false })
+        // 后端押金强拦截兜底：引导缴纳押金（捕获车号供缴费后续跑开锁）
+        const reason = err && err.data && err.data.reason
+        if (reason === 'DEPOSIT_REQUIRED') {
+          this.setData({ confirmVisible: false, depositVisible: true, depositBikeNo: bikeNo })
+        } else {
+          this.setData({ confirmVisible: false, pendingBikeNo: '' })
+        }
       }).finally(() => {
         this.setData({ loading: false })
       })
     })
+  },
+
+  onCancelDeposit() {
+    this.setData({ depositVisible: false, pendingBikeNo: '' })
+  },
+
+  // 缴纳押金：两段式 mock 支付（创建押金支付单 → 模拟渠道确认），成功后直接续跑开锁
+  onPayDeposit() {
+    if (this.data.depositPaying) return
+    const userId = wx.getStorageSync('userId')
+    if (!userId) {
+      ride.requireLogin()
+      return
+    }
+    this.setData({ depositPaying: true })
+    wx.showLoading({ title: '缴纳押金中', mask: true })
+    api.payment.create({
+      order_id: 0,
+      user_id: userId,
+      channel: 'mock',
+      amount_cent: DEPOSIT_AMOUNT_CENT,
+      biz_type: 'deposit'
+    }).then((reply) => api.payment.mockConfirm(reply.payment_id))
+      .then(() => api.payment.depositStatus())
+      .then((d) => {
+        this.setData({ depositPaying: false, loading: false })
+        if (d.status !== 'HELD') {
+          wx.hideLoading()
+          wx.showToast({ title: '押金状态未生效，请重试', icon: 'none' })
+          return
+        }
+        // 押金已在存：直接续跑开锁（跳过重复押金查询与 loading 守卫；
+        // 车号优先用押金层打开时捕获的 depositBikeNo，避免 pendingBikeNo 被中途清空）
+        const bikeNo = this.data.depositBikeNo || this.data.pendingBikeNo
+        if (!bikeNo) {
+          console.warn('[scan] deposit paid but bikeNo lost', { depositBikeNo: this.data.depositBikeNo, pendingBikeNo: this.data.pendingBikeNo })
+          wx.hideLoading()
+          this.setData({ depositVisible: false })
+          wx.showToast({ title: '车辆信息已失效，请重新扫码', icon: 'none' })
+          return
+        }
+        this.setData({ depositVisible: false, confirmVisible: false })
+        this.doUnlock(bikeNo)
+      }).catch((err) => {
+        console.error('[scan] pay deposit failed', err)
+        wx.hideLoading()
+        this.setData({ depositPaying: false })
+        wx.showToast({ title: '押金支付失败，请重试', icon: 'none' })
+      })
   }
 })

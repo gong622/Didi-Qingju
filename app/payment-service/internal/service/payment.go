@@ -6,6 +6,13 @@ import (
 
 	v1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/payment-service/internal/biz"
+	pkgauth "qingju-bike/pkg/auth"
+)
+
+// 押金状态常量（DepositStatus.status 取值）
+const (
+	DepositStatusNone = "NONE" // 未缴押金
+	DepositStatusHeld = "HELD" // 押金已缴（在存）
 )
 
 // PaymentService 支付服务实现
@@ -81,4 +88,36 @@ func (s *PaymentService) ClosePayment(ctx context.Context, req *v1.ClosePaymentR
 		return nil, err
 	}
 	return toPaymentPB(p), nil
+}
+
+// QueryDeposit 查询用户押金状态（HTTP 用户取自 JWT，gRPC 内部调用显式传 user_id）
+func (s *PaymentService) QueryDeposit(ctx context.Context, req *v1.QueryDepositRequest) (*v1.DepositStatus, error) {
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	p, err := s.uc.QueryDeposit(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return &v1.DepositStatus{Status: DepositStatusNone}, nil
+	}
+	return &v1.DepositStatus{
+		Status:     DepositStatusHeld,
+		PaymentId:  p.ID,
+		AmountCent: p.AmountCent,
+	}, nil
+}
+
+// ReleaseDeposit 退还押金（gRPC 内部调用，幂等）
+func (s *PaymentService) ReleaseDeposit(ctx context.Context, req *v1.ReleaseDepositRequest) (*v1.DepositStatus, error) {
+	p, err := s.uc.ReleaseDeposit(ctx, req.UserId, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return &v1.DepositStatus{Status: DepositStatusNone}, nil
+	}
+	return &v1.DepositStatus{Status: DepositStatusNone, PaymentId: p.ID, AmountCent: p.AmountCent}, nil
 }

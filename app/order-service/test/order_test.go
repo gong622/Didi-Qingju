@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	kratoserrors "github.com/go-kratos/kratos/v2/errors"
+
 	"qingju-bike/app/order-service/internal/biz"
 	"qingju-bike/pkg/errors"
 )
@@ -104,11 +106,14 @@ func (f *fakeBikeClient) ValidateLocation(ctx context.Context, lat, lng float64)
 
 // fakePaymentClient 记录创建支付单调用（含金额）
 type fakePaymentClient struct {
-	payments map[int64]int64 // orderID -> paymentID
-	amounts  map[int64]int64 // orderID -> amountCent
-	next     int64
-	closed   []int64 // 已关闭的 paymentID（按调用顺序）
-	closeErr error   // 模拟关闭失败（弱依赖降级路径）
+	payments   map[int64]int64 // orderID -> paymentID
+	amounts    map[int64]int64 // orderID -> amountCent
+	next       int64
+	closed     []int64 // 已关闭的 paymentID（按调用顺序）
+	closeErr   error   // 模拟关闭失败（弱依赖降级路径）
+	noDeposit  bool    // true 模拟用户未缴押金（默认已缴，兼容存量用例）
+	depositErr error   // 模拟押金查询失败（强拦截路径）
+	released   []int64 // 已退还押金的 userID（按调用顺序）
 }
 
 func (f *fakePaymentClient) CreatePayment(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (int64, string, error) {
@@ -123,6 +128,18 @@ func (f *fakePaymentClient) ClosePayment(ctx context.Context, paymentID int64, r
 		return f.closeErr
 	}
 	f.closed = append(f.closed, paymentID)
+	return nil
+}
+
+func (f *fakePaymentClient) QueryDeposit(ctx context.Context, userID int64) (bool, error) {
+	if f.depositErr != nil {
+		return false, f.depositErr
+	}
+	return !f.noDeposit, nil
+}
+
+func (f *fakePaymentClient) ReleaseDeposit(ctx context.Context, userID int64, reason string) error {
+	f.released = append(f.released, userID)
 	return nil
 }
 
@@ -854,5 +871,107 @@ func TestPayAmountRideCardWithHandlingFee(t *testing.T) {
 	o := &biz.Order{FeeCent: 350, DiscountCent: 350, RideCardID: 10, HandlingFeeCent: 1000}
 	if o.PayAmount() != biz.MinChargeCent+o.HandlingFeeCent {
 		t.Fatalf("pay amount = %d, want %d (min charge + handling)", o.PayAmount(), biz.MinChargeCent+o.HandlingFeeCent)
+	}
+}
+
+// --- 押金强校验与自动退还测试 ---
+
+// 未缴押金：建单被 DEPOSIT_REQUIRED 拦截；已缴放行
+func TestCreateRequiresDeposit(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	ctx := context.Background()
+
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}, noDeposit: true}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
+	_, err := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if err == nil {
+		t.Fatal("expected create without deposit to fail")
+	}
+	if kratoserrors.Reason(err) != errors.ReasonDepositRequired {
+		t.Fatalf("reason = %s, want %s", kratoserrors.Reason(err), errors.ReasonDepositRequired)
+	}
+	// 拦截时不得落库
+	if len(repo.orders) != 0 {
+		t.Fatal("order should not be saved when deposit check fails")
+	}
+}
+
+// 押金查询失败（payment-service 不可用）：强拦截，不放行
+func TestCreateBlocksWhenDepositQueryFails(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}, depositErr: errors.Internal("payment down")}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
+	ctx := context.Background()
+
+	if _, err := uc.Create(ctx, 1, "BJ-OK", 0, 0); err == nil {
+		t.Fatal("expected create to fail when deposit query fails")
+	}
+}
+
+// 已缴押金：建单放行
+func TestCreatePassesWithDeposit(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, nil, newTestLogger())
+	ctx := context.Background()
+
+	o, err := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	if err != nil {
+		t.Fatalf("create with deposit: %v", err)
+	}
+	_ = o
+}
+
+// 车费支付成功回调 → 自动退还押金；幂等回调不重复退
+func TestConfirmPaidReleasesDepositOnce(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	uc := biz.NewOrderUseCase(repo, nil, pay, nil, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ001", 0, 0)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if len(pay.released) != 0 {
+		t.Fatalf("deposit released before fee paid, calls = %v", pay.released)
+	}
+	if _, err := uc.ConfirmPaid(ctx, o.ID, 999); err != nil {
+		t.Fatalf("confirm paid: %v", err)
+	}
+	if len(pay.released) != 1 || pay.released[0] != 1 {
+		t.Fatalf("released users = %v, want [1]", pay.released)
+	}
+	// 幂等回调：不重复退还
+	if _, err := uc.ConfirmPaid(ctx, o.ID, 1000); err != nil {
+		t.Fatalf("idempotent confirm: %v", err)
+	}
+	if len(pay.released) != 1 {
+		t.Fatalf("released users after idempotent confirm = %v, want [1]", pay.released)
+	}
+}
+
+// 骑行卡全额免单直接结清的订单同样自动退押金
+func TestApplyRideCardFreeRideReleasesDeposit(t *testing.T) {
+	repo := &memoryOrderRepo{orders: map[int64]*biz.Order{}}
+	bike := &fakeBikeClient{bikes: map[string]*biz.BikeInfo{"BJ-OK": {BikeNo: "BJ-OK", Status: 0}}}
+	pay := &fakePaymentClient{payments: map[int64]int64{}, amounts: map[int64]int64{}}
+	activity := &fakeActivityClient{benefit: &biz.CardBenefit{Applied: true, UserRideCardID: 10, DiscountCent: 350}}
+	uc := biz.NewOrderUseCase(repo, bike, pay, activity, newTestLogger())
+	ctx := context.Background()
+
+	o, _ := uc.Create(ctx, 1, "BJ-OK", 0, 0)
+	backdateOrder(t, repo, o.ID, 30)
+	if _, err := uc.Finish(ctx, o.ID, 1, 0, 0, 0, false); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if _, err := uc.ApplyRideCard(ctx, o.ID, 1); err != nil {
+		t.Fatalf("apply ride card: %v", err)
+	}
+	if len(pay.released) != 1 || pay.released[0] != 1 {
+		t.Fatalf("released users = %v, want [1]", pay.released)
 	}
 }

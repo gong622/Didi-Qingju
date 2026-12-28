@@ -3,6 +3,7 @@ package data
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -143,4 +144,20 @@ func (r *paymentRepository) Update(ctx context.Context, p *biz.Payment) error {
 	return r.data.db.WithContext(ctx).Model(&PaymentPO{}).
 		Where("id = ?", p.ID).
 		Updates(updates).Error
+}
+
+// FindLatestDeposit 查询用户最新一笔已成功的押金支付单（押金在存）；无记录返回 biz.ErrDepositNotFound
+func (r *paymentRepository) FindLatestDeposit(ctx context.Context, userID int64) (*biz.Payment, error) {
+	var po PaymentPO
+	err := r.data.db.WithContext(ctx).
+		Where("user_id = ? AND biz_type = ? AND status = ?", userID, biz.BizTypeDeposit, biz.PayStatusSuccess).
+		Order("created_at DESC").
+		First(&po).Error
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, biz.ErrDepositNotFound
+		}
+		return nil, err
+	}
+	return toPayment(&po), nil
 }

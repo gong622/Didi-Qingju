@@ -167,3 +167,12 @@
   color: #999999;
   padding: 24rpx 0 0;
 }
+
+/* 押金缴纳弹层 */
+.deposit-amount {
+  text-align: center;
+  font-size: 72rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin: 24rpx 0 32rpx;
+}

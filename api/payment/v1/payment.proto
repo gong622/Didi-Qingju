@@ -16,6 +16,15 @@ service PaymentService {
     };
   }
 
+  // QueryDeposit 查询用户押金状态（HTTP 调用 user_id 取自 JWT；gRPC 内部调用显式传 user_id）。
+  // 注意：必须声明在 QueryPayment 之前——kratos HTTP 路由按声明顺序匹配，
+  // /payments/deposit 若排在 /payments/{payment_id} 之后会被通配吞掉
+  rpc QueryDeposit (QueryDepositRequest) returns (DepositStatus) {
+    option (google.api.http) = {
+      get: "/api/v1/payments/deposit"
+    };
+  }
+
   // QueryPayment 查询支付状态
   rpc QueryPayment (QueryPaymentRequest) returns (Payment) {
     option (google.api.http) = {
@@ -47,6 +56,11 @@ service PaymentService {
       post: "/api/v1/payments/{payment_id}/close"
       body: "*"
     };
+  }
+
+  // ReleaseDeposit 退还押金（仅 gRPC 内部调用）：退还用户最新一笔已成功的押金支付单，
+  // 无已缴押金时幂等返回 NONE；订单正常结算后由 order-service 调用
+  rpc ReleaseDeposit (ReleaseDepositRequest) returns (DepositStatus) {
   }
 }
 
@@ -94,4 +108,20 @@ message MockConfirmPaymentRequest {
 message ClosePaymentRequest {
   int64 payment_id = 1;
   string reason = 2;      // 关闭原因（记录日志用）
+}
+
+message QueryDepositRequest {
+  int64 user_id = 1;      // HTTP 调用时忽略，取 JWT 中的用户
+}
+
+message ReleaseDepositRequest {
+  int64 user_id = 1;
+  string reason = 2;      // 退还原因（记录日志用）
+}
+
+// DepositStatus 用户押金状态
+message DepositStatus {
+  string status = 1;      // NONE=未缴押金 HELD=押金已缴（在存）
+  int64 payment_id = 2;   // 押金支付单 ID（NONE 时为 0）
+  int64 amount_cent = 3;  // 押金金额（NONE 时为 0）
 }

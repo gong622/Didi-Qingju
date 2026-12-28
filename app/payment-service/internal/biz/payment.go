@@ -3,6 +3,7 @@ package biz
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 const (
 	BizTypeOrder    = "order"     // 骑行订单支付：回调 order-service ConfirmOrderPaid
 	BizTypeRideCard = "ride_card" // 购卡支付：回调 activity-service ConfirmCardPaid
+	BizTypeDeposit  = "deposit"   // 押金支付：无回调，押金在用户侧长期持有，订单结算后经 ReleaseDeposit 退还
 )
 
 // normalizeBizType 业务类型规范化（空串兼容旧调用方）
@@ -54,6 +56,9 @@ type PaymentRepo interface {
 	Save(ctx context.Context, p *Payment) error
 	FindByID(ctx context.Context, id int64) (*Payment, error)
 	Update(ctx context.Context, p *Payment) error
+	// FindLatestDeposit 查询用户最新一笔已成功的押金支付单（biz_type=deposit 且 status=成功）；
+	// 无记录返回 gorm.ErrRecordNotFound
+	FindLatestDeposit(ctx context.Context, userID int64) (*Payment, error)
 }
 
 // OrderClient order-service gRPC 客户端接口（支付成功后回写订单；nil 表示未配置、跳过回调）
@@ -88,7 +93,12 @@ func NewPaymentUseCase(repo PaymentRepo, order OrderClient, activity ActivityCli
 // 两段式模拟支付：所有渠道建单均为「待支付」，mock 渠道经 MockConfirm 触发渠道回调置为成功。
 // bizType 决定支付成功后的回调目标（order=骑行订单 / ride_card=购卡；空按 order 兼容）。
 func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, channel, bizType string, amountCent int64) (*Payment, string, error) {
-	if orderID <= 0 || userID <= 0 {
+	// 押金在建单（开锁）前缴纳，与骑行订单无关，orderID 不要求
+	if bizType == BizTypeDeposit {
+		if userID <= 0 {
+			return nil, "", errors.BadRequest("user_id is required")
+		}
+	} else if orderID <= 0 || userID <= 0 {
 		return nil, "", errors.BadRequest("order_id and user_id are required")
 	}
 	if amountCent <= 0 {
@@ -138,6 +148,8 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 	}
 	// 按业务类型路由支付成功回调（弱依赖：失败仅记日志，业务侧可经查询对账补偿）
 	switch p.BizType {
+	case BizTypeDeposit:
+		// 押金支付无业务回调：押金状态由支付单本身表达，订单结算后经 ReleaseDeposit 退还
 	case BizTypeRideCard:
 		if uc.activity != nil {
 			if err := uc.activity.ConfirmCardPaid(ctx, p.OrderID, p.ID); err != nil {
@@ -212,4 +224,50 @@ func (uc *PaymentUseCase) Close(ctx context.Context, id int64, reason string) (*
 	}
 	uc.log.WithContext(ctx).Infof("payment %d closed, amount=%d reason=%s", p.ID, p.AmountCent, reason)
 	return p, nil
+}
+
+// ErrDepositNotFound 用户无在存押金支付单（data 层将 gorm.ErrRecordNotFound 翻译为该哨兵错误）
+var ErrDepositNotFound = errors.NotFound("deposit not found")
+
+// QueryDeposit 查询用户押金状态：存在已成功未退还的押金支付单即为「押金在存」（HELD）。
+// userID<=0 视为未缴（登录态由 service 层保证）。
+func (uc *PaymentUseCase) QueryDeposit(ctx context.Context, userID int64) (*Payment, error) {
+	if userID <= 0 {
+		return nil, nil
+	}
+	p, err := uc.repo.FindLatestDeposit(ctx, userID)
+	if err != nil {
+		if stderrors.Is(err, ErrDepositNotFound) {
+			return nil, nil
+		}
+		return nil, errors.Internal("find deposit: %v", err)
+	}
+	return p, nil
+}
+
+// ReleaseDeposit 退还押金：退还用户最新一笔已成功的押金支付单（全额退款）。
+// 无已缴押金时幂等返回 nil；并发重复退还时复查支付单状态，已退款按幂等成功处理。
+func (uc *PaymentUseCase) ReleaseDeposit(ctx context.Context, userID int64, reason string) (*Payment, error) {
+	if userID <= 0 {
+		return nil, errors.BadRequest("user_id is required")
+	}
+	p, err := uc.QueryDeposit(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		uc.log.WithContext(ctx).Infof("no held deposit for user %d, release idempotent", userID)
+		return nil, nil
+	}
+	refunded, err := uc.Refund(ctx, p.ID, p.AmountCent, reason)
+	if err != nil {
+		// 并发下另一调用已完成退还：复查支付单状态后按幂等成功处理
+		if cur, qerr := uc.repo.FindByID(ctx, p.ID); qerr == nil && cur.Status == PayStatusRefunded {
+			uc.log.WithContext(ctx).Infof("deposit payment %d already refunded for user %d, release idempotent", p.ID, userID)
+			return p, nil
+		}
+		return nil, err
+	}
+	uc.log.WithContext(ctx).Infof("deposit %d released for user %d, amount=%d reason=%s", p.ID, userID, p.AmountCent, reason)
+	return refunded, nil
 }

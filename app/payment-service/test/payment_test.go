@@ -4,6 +4,7 @@ package test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"qingju-bike/app/payment-service/internal/biz"
 )
@@ -31,6 +32,22 @@ func (m *memoryPaymentRepo) FindByID(ctx context.Context, id int64) (*biz.Paymen
 func (m *memoryPaymentRepo) Update(ctx context.Context, p *biz.Payment) error {
 	m.payments[p.ID] = p
 	return nil
+}
+
+func (m *memoryPaymentRepo) FindLatestDeposit(ctx context.Context, userID int64) (*biz.Payment, error) {
+	var latest *biz.Payment
+	for _, p := range m.payments {
+		if p.UserID == userID && p.BizType == biz.BizTypeDeposit && p.Status == biz.PayStatusSuccess {
+			// 内存夹具 CreatedAt 为零值，用雪花 ID（单调递增）近似「最新」语义
+			if latest == nil || p.ID > latest.ID {
+				latest = p
+			}
+		}
+	}
+	if latest == nil {
+		return nil, biz.ErrDepositNotFound
+	}
+	return latest, nil
 }
 
 // fakeOrderClient 记录支付成功回调调用；fail=true 模拟回调失败（不影响确认成功）
@@ -259,5 +276,110 @@ func TestMockConfirmEmptyBizTypeDefaultsToOrder(t *testing.T) {
 	}
 	if len(activity.calls) != 0 {
 		t.Fatalf("activity callback called %d times, want 0", len(activity.calls))
+	}
+}
+
+// --- 押金用例 ---
+
+func newPaidDeposit(t *testing.T, uc *biz.PaymentUseCase, ctx context.Context, userID int64) *biz.Payment {
+	t.Helper()
+	p, _, err := uc.Create(ctx, 0, userID, "mock", biz.BizTypeDeposit, 9900)
+	if err != nil {
+		t.Fatalf("create deposit payment: %v", err)
+	}
+	if p.OrderID != 0 {
+		t.Fatalf("deposit payment order_id = %d, want 0", p.OrderID)
+	}
+	confirmed, err := uc.MockConfirm(ctx, p.ID)
+	if err != nil {
+		t.Fatalf("mock confirm deposit: %v", err)
+	}
+	return confirmed
+}
+
+// 押金缴纳无需关联订单（建单前缴纳）
+func TestCreateDepositPaymentWithoutOrder(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	order := &fakeOrderClient{}
+	uc := biz.NewPaymentUseCase(repo, order, nil, newTestLogger())
+	ctx := context.Background()
+
+	p := newPaidDeposit(t, uc, ctx, 1)
+	// 押金支付成功不触发订单回调
+	if len(order.calls) != 0 {
+		t.Fatalf("deposit payment should not callback order, calls = %v", order.calls)
+	}
+	_ = p
+}
+
+// 押金状态三态：未缴 NONE / 已缴 HELD / 退还后 NONE
+func TestQueryDepositStates(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+
+	if p, _ := uc.QueryDeposit(ctx, 1); p != nil {
+		t.Fatalf("expected no deposit for fresh user, got %+v", p)
+	}
+	held := newPaidDeposit(t, uc, ctx, 1)
+	p, err := uc.QueryDeposit(ctx, 1)
+	if err != nil || p == nil || p.ID != held.ID {
+		t.Fatalf("expected held deposit %d, got p=%v err=%v", held.ID, p, err)
+	}
+	if _, err := uc.ReleaseDeposit(ctx, 1, "order settled"); err != nil {
+		t.Fatalf("release deposit: %v", err)
+	}
+	if p, _ := uc.QueryDeposit(ctx, 1); p != nil {
+		t.Fatalf("deposit should be NONE after release, got %+v", p)
+	}
+}
+
+// 押金单与订单支付单互不影响：订单支付单不占用押金态
+func TestQueryDepositIgnoresOrderPayments(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+
+	p, _, _ := uc.Create(ctx, 100, 1, "mock", "order", 300)
+	if _, err := uc.MockConfirm(ctx, p.ID); err != nil {
+		t.Fatalf("confirm order payment: %v", err)
+	}
+	if dp, _ := uc.QueryDeposit(ctx, 1); dp != nil {
+		t.Fatalf("order payment should not count as deposit, got %+v", dp)
+	}
+}
+
+// 多笔押金支付单取最新一笔已成功单
+func TestQueryDepositReturnsLatest(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+
+	first := newPaidDeposit(t, uc, ctx, 1)
+	time.Sleep(2 * time.Millisecond)
+	second := newPaidDeposit(t, uc, ctx, 1)
+	p, err := uc.QueryDeposit(ctx, 1)
+	if err != nil || p == nil || p.ID != second.ID {
+		t.Fatalf("expected latest deposit %d, got %+v err=%v (first=%d)", second.ID, p, err, first.ID)
+	}
+}
+
+// ReleaseDeposit 幂等：无押金可退时返回成功；退还后重复调用不报错
+func TestReleaseDepositIdempotent(t *testing.T) {
+	repo := &memoryPaymentRepo{payments: map[int64]*biz.Payment{}}
+	uc := biz.NewPaymentUseCase(repo, nil, nil, newTestLogger())
+	ctx := context.Background()
+
+	// 无押金：幂等返回 nil
+	if p, err := uc.ReleaseDeposit(ctx, 1, "no deposit"); err != nil || p != nil {
+		t.Fatalf("release without deposit should be (nil,nil), got (%v,%v)", p, err)
+	}
+	newPaidDeposit(t, uc, ctx, 1)
+	if _, err := uc.ReleaseDeposit(ctx, 1, "order settled"); err != nil {
+		t.Fatalf("first release: %v", err)
+	}
+	// 第二次：押金已退，无在存押金，幂等成功
+	if p, err := uc.ReleaseDeposit(ctx, 1, "duplicate"); err != nil || p != nil {
+		t.Fatalf("duplicate release should be idempotent, got (%v,%v)", p, err)
 	}
 }

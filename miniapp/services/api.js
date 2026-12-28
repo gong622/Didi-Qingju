@@ -152,9 +152,18 @@ const payment = {
   query(paymentId) {
     return api.get('/payments/' + paymentId)
   },
+  // 创建支付单：data 传 { order_id, user_id, channel, amount_cent, biz_type }
+  // biz_type: order=骑行车费 ride_card=购卡 deposit=押金（建单前缴纳，无需 order_id）
+  create(data) {
+    return api.post('/payments', data)
+  },
   // 模拟渠道支付确认（对应真实微信支付的拉起+回调；演示环境用）
   mockConfirm(paymentId) {
     return api.post('/payments/' + paymentId + '/mock/confirm', {})
+  },
+  // 押金状态：返回 { status: 'NONE'=未缴 | 'HELD'=在存, payment_id, amount_cent }
+  depositStatus() {
+    return api.get('/payments/deposit')
   }
 }
 
