@@ -1,4 +1,5 @@
 // 优惠券页：可领取券列表 + 我的券（双 Tab）
+const session = require('../../services/session')
 const api = require('../../services/api')
 const ride = require('../../services/ride')
 
@@ -14,7 +15,7 @@ Page({
   },
 
   onShow() {
-    const logged = !!wx.getStorageSync('token')
+    const logged = session.isLoggedIn()
     this.setData({ logged })
     if (logged) this.reload()
   },

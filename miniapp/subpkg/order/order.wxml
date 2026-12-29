@@ -5,6 +5,8 @@
   </view>
 
   <block wx:else>
+    <skeleton wx:if="{{loading}}" rows="{{3}}" />
+
     <view class="riding-card" wx:if="{{riding}}" bindtap="goRiding">
       <view class="riding-left">
         <view class="riding-title">骑行中 · {{riding.bikeNo}}</view>
@@ -13,7 +15,7 @@
       <view class="riding-arrow">›</view>
     </view>
 
-    <view class="empty" wx:if="{{orders.length === 0 && !riding}}">
+    <view class="empty" wx:if="{{orders.length === 0 && !riding && !loading}}">
       <text>暂无订单，去扫一辆车吧</text>
     </view>
 

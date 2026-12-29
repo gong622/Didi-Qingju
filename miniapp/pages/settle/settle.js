@@ -333,7 +333,7 @@ Page({
 
   // 支付完成 / 已支付订单：回订单列表
   goOrders() {
-    wx.redirectTo({ url: '/pages/order/order' })
+    wx.redirectTo({ url: '/subpkg/order/order' })
   },
 
   onCopy() {

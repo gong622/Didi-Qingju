@@ -10,8 +10,9 @@
       <view class="tab {{tab === 'mine' ? 'active' : ''}}" data-tab="mine" bindtap="onTabTap">我的券</view>
     </view>
     <view class="usage-hint">还车结算时在骑行页选择优惠券即可自动抵扣</view>
+    <skeleton wx:if="{{loading}}" rows="{{3}}" />
 
-    <block wx:if="{{tab === 'available'}}">
+    <block wx:if="{{tab === 'available' && !loading}}">
       <view class="empty" wx:if="{{coupons.length === 0}}">暂无可领取的优惠券</view>
       <view class="coupon" wx:for="{{coupons}}" wx:key="couponId">
         <view class="amount">
@@ -28,7 +29,7 @@
       </view>
     </block>
 
-    <block wx:else>
+    <block wx:elif="{{!loading}}">
       <view class="empty" wx:if="{{mine.length === 0}}">还没有优惠券，去「可领取」看看</view>
       <view class="coupon {{item.status !== 0 ? 'used' : ''}}" wx:for="{{mine}}" wx:key="userCouponId">
         <view class="amount">

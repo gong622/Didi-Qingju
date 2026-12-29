@@ -1,3 +1,4 @@
+const session = require('../../services/session')
 const api = require('../../services/api')
 
 const STATUS_TEXT = ['骑行中', '已完成', '已取消']
@@ -9,11 +10,12 @@ Page({
     riding: null,
     orders: [],
     hasMore: false,
+    loading: false,
     loadingMore: false
   },
 
   onShow() {
-    const logged = !!wx.getStorageSync('token')
+    const logged = session.isLoggedIn()
     this.setData({ logged })
     if (!logged) {
       this.setData({ orders: [], riding: null, hasMore: false })
@@ -57,15 +59,17 @@ Page({
 
   loadPage(pageNum, done) {
     this.pageNum = pageNum
+    if (pageNum === 1) this.setData({ loading: true })
     api.order.list(this.userId, pageNum).then((res) => {
       const list = (res.orders || []).map((o) => this.decorate(o))
       const merged = (pageNum === 1) ? list : this.data.orders.concat(list)
       const total = (res.page && res.page.total) || 0
       // page.total 缺失时按「满页说明可能还有」兜底
       const hasMore = total > 0 ? merged.length < total : list.length === PAGE_SIZE
-      this.setData({ orders: merged, hasMore })
+      this.setData({ orders: merged, hasMore, loading: false })
       if (done) done()
     }).catch(() => {
+      this.setData({ loading: false })
       if (done) done()
     })
   },
@@ -142,7 +146,7 @@ Page({
   // 查看订单骑行轨迹
   goTrack(e) {
     const orderId = e.currentTarget.dataset.orderId
-    wx.navigateTo({ url: '/pages/track/track?order_id=' + orderId })
+    wx.navigateTo({ url: '/subpkg/track/track?order_id=' + orderId })
   },
 
   formatTime(unix) {
