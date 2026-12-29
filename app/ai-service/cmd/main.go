@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
 	"github.com/go-kratos/kratos/v2/log"
 
 	"qingju-bike/app/ai-service/internal/biz"
@@ -18,6 +17,7 @@ import (
 	"qingju-bike/app/ai-service/internal/data"
 	"qingju-bike/app/ai-service/internal/server"
 	"qingju-bike/app/ai-service/internal/service"
+	"qingju-bike/pkg/configx"
 	"qingju-bike/pkg/httpjson"
 )
 
@@ -33,10 +33,10 @@ func loadConfig() (*conf.Bootstrap, error) {
 	if env == "" {
 		env = "dev"
 	}
-	sources := []config.Source{file.NewSource(flagconf + "/config.yaml")}
+	sources := []config.Source{configx.NewFileSource(flagconf + "/config.yaml")}
 	overlay := fmt.Sprintf("%s/config.%s.yaml", flagconf, env)
 	if _, err := os.Stat(overlay); err == nil {
-		sources = append(sources, file.NewSource(overlay))
+		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
 	defer c.Close()
@@ -46,6 +46,9 @@ func loadConfig() (*conf.Bootstrap, error) {
 	bc := &conf.Bootstrap{}
 	if err := c.Scan(bc); err != nil {
 		return nil, fmt.Errorf("scan config: %w", err)
+	}
+	if err := configx.ValidateProdSecret(bc.Auth.Secret); err != nil {
+		return nil, err
 	}
 	return bc, nil
 }

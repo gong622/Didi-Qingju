@@ -44,6 +44,9 @@ type BikeRepo interface {
 	Save(ctx context.Context, b *Bike) error
 	FindByNo(ctx context.Context, bikeNo string) (*Bike, error)
 	UpdateStatus(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
+	// TryLockStatus 原子条件状态更新：仅当库中当前状态等于 fromStatus 时置为 toStatus；
+	// 返回 locked=false 及当前状态，用于并发开锁抢占。
+	TryLockStatus(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error)
 	List(ctx context.Context, offset, limit int) ([]*Bike, int64, error)
 	GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error
 	GeoRemove(ctx context.Context, bikeNo string) error
@@ -99,6 +102,14 @@ func (uc *BikeUseCase) ReportStatus(ctx context.Context, bikeNo string, status i
 		}
 	}
 	return nil
+}
+
+// TryLock 原子抢占车辆状态：供 order-service 开锁建单使用，防并发双开同一辆车。
+func (uc *BikeUseCase) TryLock(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error) {
+	if bikeNo == "" {
+		return false, 0, errors.BadRequest("bike_no is required")
+	}
+	return uc.repo.TryLockStatus(ctx, bikeNo, fromStatus, toStatus)
 }
 
 // ReportLockStatus 车锁 MQTT 上报入口（data/mqtt_consumer 专用）。

@@ -153,6 +153,24 @@ func (r *bikeRepository) UpdateStatus(ctx context.Context, bikeNo string, status
 		Updates(updates).Error
 }
 
+// TryLockStatus 原子条件状态更新：UPDATE ... WHERE bike_no=? AND status=? 按 RowsAffected 判定抢占结果。
+func (r *bikeRepository) TryLockStatus(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error) {
+	res := r.data.db.WithContext(ctx).Model(&BikePO{}).
+		Where("bike_no = ? AND status = ?", bikeNo, fromStatus).
+		Updates(map[string]interface{}{"status": toStatus, "updated_at": time.Now()})
+	if res.Error != nil {
+		return false, 0, res.Error
+	}
+	if res.RowsAffected > 0 {
+		return true, toStatus, nil
+	}
+	var po BikePO
+	if err := r.data.db.WithContext(ctx).Select("status").First(&po, "bike_no = ?", bikeNo).Error; err != nil {
+		return false, -1, err
+	}
+	return false, po.Status, nil
+}
+
 func (r *bikeRepository) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
 	var total int64
 	if err := r.data.db.WithContext(ctx).Model(&BikePO{}).Count(&total).Error; err != nil {

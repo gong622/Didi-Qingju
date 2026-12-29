@@ -37,6 +37,18 @@ func (m *memoryBikeRepo) UpdateStatus(ctx context.Context, bikeNo string, status
 	return nil
 }
 
+func (m *memoryBikeRepo) TryLockStatus(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error) {
+	b, ok := m.bikes[bikeNo]
+	if !ok {
+		return false, -1, errNotFound{}
+	}
+	if b.Status != fromStatus {
+		return false, b.Status, nil
+	}
+	b.Status = toStatus
+	return true, toStatus, nil
+}
+
 func (m *memoryBikeRepo) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
 	out := make([]*biz.Bike, 0)
 	for _, b := range m.bikes {
@@ -179,5 +191,26 @@ func TestReportLockStatusWithOrderClient(t *testing.T) {
 	}
 	if b, _ := uc3.Scan(ctx, "BJ001"); b.Status != biz.StatusIdle {
 		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+}
+
+func TestTryLockStatusAtomicPreventsDoubleOpen(t *testing.T) {
+	repo := &memoryBikeRepo{bikes: map[string]*biz.Bike{}}
+	uc := biz.NewBikeUseCase(repo, newTestLogger())
+	ctx := context.Background()
+	if err := repo.Save(ctx, &biz.Bike{BikeNo: "BJ-LOCK", Status: biz.StatusIdle}); err != nil {
+		t.Fatalf("save bike: %v", err)
+	}
+
+	locked, status, err := uc.TryLock(ctx, "BJ-LOCK", biz.StatusIdle, biz.StatusRiding)
+	if err != nil || !locked || status != biz.StatusRiding {
+		t.Fatalf("first lock = (%v, %d, %v), want (true, 1, nil)", locked, status, err)
+	}
+	locked, status, err = uc.TryLock(ctx, "BJ-LOCK", biz.StatusIdle, biz.StatusRiding)
+	if err != nil || locked || status != biz.StatusRiding {
+		t.Fatalf("second lock = (%v, %d, %v), want (false, 1, nil)", locked, status, err)
+	}
+	if _, _, err := uc.TryLock(ctx, "NOPE", biz.StatusIdle, biz.StatusRiding); err == nil {
+		t.Fatal("lock on unknown bike should fail")
 	}
 }

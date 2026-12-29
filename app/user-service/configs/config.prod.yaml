@@ -7,8 +7,8 @@ server:
 
 data:
   database:
-    source: ""
+    source: "${MYSQL_DSN}"
     debug: false
 
 auth:
-  secret: ""
+  secret: "${JWT_SECRET}"

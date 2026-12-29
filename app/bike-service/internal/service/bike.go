@@ -53,12 +53,27 @@ func (s *BikeService) GetBike(ctx context.Context, req *v1.GetBikeRequest) (*v1.
 	return toBikePB(b), nil
 }
 
-// ReportBikeStatus 状态上报
+// ReportBikeStatus 状态上报（仅管理员或内网 gRPC，禁止普通用户改车辆状态）
 func (s *BikeService) ReportBikeStatus(ctx context.Context, req *v1.ReportBikeStatusRequest) (*common.Empty, error) {
+	if !auth.InternalGRPCCall(ctx) && !auth.IsAdmin(ctx) {
+		return nil, auth.PermissionDeniedErr()
+	}
 	if err := s.uc.ReportStatus(ctx, req.BikeNo, req.Status, req.Latitude, req.Longitude); err != nil {
 		return nil, err
 	}
 	return &common.Empty{}, nil
+}
+
+// TryLockBike 原子抢占车辆状态（仅内网 gRPC，供 order-service 开锁防双开）
+func (s *BikeService) TryLockBike(ctx context.Context, req *v1.TryLockBikeRequest) (*v1.TryLockBikeReply, error) {
+	if !auth.InternalGRPCCall(ctx) {
+		return nil, auth.PermissionDeniedErr()
+	}
+	locked, status, err := s.uc.TryLock(ctx, req.BikeNo, req.FromStatus, req.ToStatus)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.TryLockBikeReply{Locked: locked, CurrentStatus: status}, nil
 }
 
 // GetNearbyBikes 附近车辆

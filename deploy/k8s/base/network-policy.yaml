@@ -1,0 +1,31 @@
+# 默认最小网络策略：只允许同命名空间内服务互访（含 gRPC）与 DNS/数据库/Redis/Kafka 出站
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qingju-default
+  namespace: qingju
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector: {}
+        # 允许 ingress-nginx 命名空间转发外部流量（K8s 1.21+ 自动打标签）
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

@@ -2,8 +2,10 @@
 package utils
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"regexp"
 	"time"
@@ -16,14 +18,28 @@ func ValidatePhone(phone string) bool {
 	return phoneRe.MatchString(phone)
 }
 
-// HashPassword 密码哈希（骨架阶段使用 SHA-256 + 盐；生产应换 bcrypt）
+// PBKDF2 参数：210000 轮 HMAC-SHA256，派生 32 字节（64 位 hex），与 users.password_hash varchar(64) 兼容。
+const (
+	pbkdf2Iterations = 210000
+	pbkdf2KeyLen     = 32
+)
+
+// HashPassword 密码慢哈希（PBKDF2-HMAC-SHA256 + 独立盐）。
 func HashPassword(password, salt string) string {
-	return sha256Hex([]byte(salt + ":" + password))
+	dk, err := pbkdf2.Key(sha256.New, password, []byte(salt), pbkdf2Iterations, pbkdf2KeyLen)
+	if err != nil {
+		return sha256Hex([]byte(salt + ":" + password))
+	}
+	return hex.EncodeToString(dk)
 }
 
-// VerifyPassword 校验密码
+// VerifyPassword 校验密码；兼容历史 SHA-256 + 盐格式的存量哈希。
 func VerifyPassword(password, salt, hash string) bool {
-	return HashPassword(password, salt) == hash
+	dk, err := pbkdf2.Key(sha256.New, password, []byte(salt), pbkdf2Iterations, pbkdf2KeyLen)
+	if err == nil && subtle.ConstantTimeCompare([]byte(hex.EncodeToString(dk)), []byte(hash)) == 1 {
+		return true
+	}
+	return subtle.ConstantTimeCompare([]byte(sha256Hex([]byte(salt+":"+password))), []byte(hash)) == 1
 }
 
 // sha256Hex SHA-256 摘要 hex

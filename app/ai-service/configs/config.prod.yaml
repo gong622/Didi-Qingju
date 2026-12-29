@@ -1,0 +1,24 @@
+# ai-service 生产环境增量覆盖（密钥/DSN 由环境变量注入，勿提交真实值）
+server:
+  http:
+    addr: 0.0.0.0:8107
+  grpc:
+    addr: 0.0.0.0:9107
+
+data:
+  database:
+    source: "${MYSQL_DSN}"
+    debug: false
+
+auth:
+  secret: "${JWT_SECRET}"
+
+clients:
+  order_addr: "order-service:9102"
+  payment_addr: "payment-service:9103"
+  bike_addr: "bike-service:9101"
+  activity_addr: "activity-service:9106"
+  operation_addr: "operation-service:9105"
+
+llm:
+  api_key: "${LLM_API_KEY}"

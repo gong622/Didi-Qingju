@@ -1,4 +1,4 @@
-# payment-service 生产环境增量覆盖（密钥/DSN 由 K8s 注入，勿提交真实值）
+# payment-service 生产环境增量覆盖（密钥/DSN 由环境变量注入（K8s Secret），勿提交真实值）
 server:
   http:
     addr: 0.0.0.0:8103
@@ -7,11 +7,11 @@ server:
 
 data:
   database:
-    source: ""
+    source: "${MYSQL_DSN}"
     debug: false
 
 auth:
-  secret: ""
+  secret: "${JWT_SECRET}"
 
 clients:
   order_addr: "order-service:9102"

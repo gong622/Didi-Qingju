@@ -16,13 +16,16 @@ service BikeService {
     };
   }
 
-  // ReportBikeStatus 上报车辆状态（开锁/关锁/上报故障）
+  // ReportBikeStatus 上报车辆状态（开锁/关锁/上报故障；仅管理员或内网 gRPC）
   rpc ReportBikeStatus (ReportBikeStatusRequest) returns (common.v1.Empty) {
     option (google.api.http) = {
       post: "/api/v1/bikes/{bike_no}/status"
       body: "*"
     };
   }
+
+  // TryLockBike 原子抢占车辆状态（仅内网 gRPC，供 order-service 开锁防并发双开）
+  rpc TryLockBike (TryLockBikeRequest) returns (TryLockBikeReply) {}
 
   // GetNearbyBikes 查询附近可用车辆（Redis GEO）
   rpc GetNearbyBikes (GetNearbyBikesRequest) returns (GetNearbyBikesReply) {
@@ -144,6 +147,17 @@ message ReportBikeStatusRequest {
   int32 status = 2;
   double latitude = 3;
   double longitude = 4;
+}
+
+message TryLockBikeRequest {
+  string bike_no = 1;
+  int32 from_status = 2; // 期望的库中当前状态
+  int32 to_status = 3;   // 抢占成功后的目标状态
+}
+
+message TryLockBikeReply {
+  bool locked = 1;        // 是否抢占成功
+  int32 current_status = 2; // 抢占失败时的当前状态（成功时为 to_status）
 }
 
 message GetNearbyBikesRequest {
