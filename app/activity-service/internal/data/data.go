@@ -32,8 +32,8 @@ func (CouponPO) TableName() string { return "coupons" }
 type UserCouponPO struct {
 	ID       int64 `gorm:"primaryKey"`
 	CouponID int64 `gorm:"index"`
-	UserID   int64 `gorm:"index"`
-	Status   int32
+	UserID   int64 `gorm:"index;index:idx_user_coupons_user_status,priority:1"` // 用户券列表按 user_id+status 过滤
+	Status   int32 `gorm:"index:idx_user_coupons_user_status,priority:2"`
 	ExpireAt time.Time
 }
 

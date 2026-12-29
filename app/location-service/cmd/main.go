@@ -115,6 +115,22 @@ func main() {
 	}
 
 	useCase := biz.NewLocationUseCase(repo, logger).AttachSink(sink)
+
+	// 归属校验依赖：order-service gRPC（地址为空时返回 nil，校验自动降级跳过）
+	clientsCtx := context.Background()
+	var orderAddr string
+	if bc.Clients != nil {
+		orderAddr = bc.Clients.OrderAddr
+	}
+	orderClient, orderCleanup, err := data.NewOrderClient(clientsCtx, orderAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer orderCleanup()
+	if orderClient != nil {
+		useCase = useCase.AttachOrderClient(orderClient)
+	}
+
 	svc := service.NewLocationService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

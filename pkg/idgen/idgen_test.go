@@ -63,3 +63,26 @@ func TestInitIdempotent(t *testing.T) {
 		t.Fatal("next id should be positive")
 	}
 }
+
+// InitFromEnv 环境变量校验：非法值必须在生成 ID 前报错（once 之前完成校验，不受初始化时序影响）
+func TestInitFromEnvValidation(t *testing.T) {
+	cases := map[string]bool{
+		"":      true,  // 缺省合法（按 0 初始化）
+		"7":     true,  // 合法
+		"1023":  true,  // 边界合法
+		"1024":  false, // 超上限
+		"-1":    false, // 负数
+		"abc":   false, // 非数字
+		"1.5":   false, // 非整数
+	}
+	for val, wantOK := range cases {
+		t.Setenv(EnvWorkerID, val)
+		err := InitFromEnv()
+		if wantOK && err != nil {
+			t.Fatalf("QINGJU_WORKER_ID=%q should be valid, got err=%v", val, err)
+		}
+		if !wantOK && err == nil {
+			t.Fatalf("QINGJU_WORKER_ID=%q should be invalid", val)
+		}
+	}
+}

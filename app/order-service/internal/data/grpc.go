@@ -11,6 +11,7 @@ import (
 	bikev1 "qingju-bike/api/bike/v1"
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/grpcx"
 )
 
 // NewBikeClient 连接 bike-service gRPC；addr 为空返回 (nil, cleanup, nil)。
@@ -18,7 +19,7 @@ func NewBikeClient(ctx context.Context, addr string) (biz.BikeClient, func(), er
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -40,6 +41,18 @@ func (c *grpcBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeI
 		Latitude:  b.Latitude,
 		Longitude: b.Longitude,
 	}, nil
+}
+
+func (c *grpcBikeClient) TryLockBike(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, error) {
+	reply, err := c.client.TryLockBike(ctx, &bikev1.TryLockBikeRequest{
+		BikeNo:     bikeNo,
+		FromStatus: fromStatus,
+		ToStatus:   toStatus,
+	})
+	if err != nil {
+		return false, err
+	}
+	return reply.Locked, nil
 }
 
 func (c *grpcBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, status int32) error {
@@ -81,7 +94,7 @@ func NewPaymentClient(ctx context.Context, addr string) (biz.PaymentClient, func
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -137,7 +150,7 @@ func NewActivityClient(ctx context.Context, addr string) (biz.ActivityClient, fu
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -165,14 +178,23 @@ func (c *grpcActivityClient) UseCoupon(ctx context.Context, userCouponID, userID
 	}, nil
 }
 
-func (c *grpcActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*biz.CardBenefit, error) {
-	reply, err := c.client.ApplyRideCardBenefit(ctx, &activityv1.ApplyRideCardBenefitRequest{
-		UserId:      userID,
-		OrderId:     orderID,
-		Minutes:     minutes,
-		FeeCent:     feeCent,
-		FeeFreeCent: feeFreeCent,
-	})
+func (c *grpcActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent int64, feeParams *biz.RideFeeParams) (*biz.CardBenefit, error) {
+	req := &activityv1.ApplyRideCardBenefitRequest{
+		UserId:  userID,
+		OrderId: orderID,
+		Minutes: minutes,
+		FeeCent: feeCent,
+	}
+	if feeParams != nil {
+		req.FeeParams = &activityv1.RideFeeParams{
+			BaseFeeCent:         feeParams.BaseFeeCent,
+			CapCent:             feeParams.CapCent,
+			BaseDurationMinutes: int32(feeParams.BaseDurationMinute),
+			UnitDurationMinutes: int32(feeParams.UnitDurationMinute),
+			UnitFeeCent:         feeParams.UnitFeeCent,
+		}
+	}
+	reply, err := c.client.ApplyRideCardBenefit(ctx, req)
 	if err != nil {
 		return nil, err
 	}

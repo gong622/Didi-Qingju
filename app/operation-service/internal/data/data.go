@@ -20,7 +20,7 @@ type WorkOrderPO struct {
 	BikeNo      string `gorm:"size:32;index"`
 	Type        int32
 	Status      int32 `gorm:"index"`
-	ReporterID  int64
+	ReporterID  int64 `gorm:"index"` // 工单列表按上报人过滤（普通用户强制只看本人工单）
 	HandlerID   int64
 	Description string `gorm:"size:512"`
 	CreatedAt   time.Time

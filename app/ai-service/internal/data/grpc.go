@@ -16,6 +16,7 @@ import (
 	operationv1 "qingju-bike/api/operation/v1"
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/ai-service/internal/biz"
+	"qingju-bike/pkg/grpcx"
 )
 
 // dial 通用建连；addr 为空返回 (nil, cleanup, nil)
@@ -23,7 +24,7 @@ func dial(ctx context.Context, addr string) (*grpc.ClientConn, func(), error) {
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}

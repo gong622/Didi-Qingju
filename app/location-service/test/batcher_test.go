@@ -40,7 +40,7 @@ func TestBatcherFlushBySize(t *testing.T) {
 	uc := biz.NewLocationUseCase(repo, newTestLogger()).AttachSink(batcher)
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
-		if err := uc.Upload(ctx, 1, 39.99+float64(i)*0.001, 116.47); err != nil {
+		if err := uc.Upload(ctx, 0, 1, 39.99+float64(i)*0.001, 116.47); err != nil {
 			t.Fatalf("upload: %v", err)
 		}
 	}
@@ -53,7 +53,7 @@ func TestBatcherFlushBySize(t *testing.T) {
 		t.Fatalf("flushed points = %d, want 5", repo.count())
 	}
 
-	track, err := uc.Track(ctx, 1, time.Time{}, time.Time{})
+	track, err := uc.Track(ctx, 0, 1, time.Time{}, time.Time{})
 	if err != nil || len(track) != 5 {
 		t.Fatalf("track = %d err=%v, want 5", len(track), err)
 	}
@@ -103,7 +103,7 @@ func TestBatcherRetainsPointsOnFlushFailure(t *testing.T) {
 func TestUploadWithoutSinkFallsBackToSyncSave(t *testing.T) {
 	repo := &memoryLocationRepo{}
 	uc := biz.NewLocationUseCase(repo, newTestLogger())
-	if err := uc.Upload(context.Background(), 9, 39.99, 116.47); err != nil {
+	if err := uc.Upload(context.Background(), 0, 9, 39.99, 116.47); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 	if repo.count() != 1 {
@@ -121,7 +121,7 @@ func TestKafkaSinkDisabledFallsBackToBatcher(t *testing.T) {
 	sink := data.NewKafkaSink(nil, batcher)
 	uc := biz.NewLocationUseCase(repo, newTestLogger()).AttachSink(sink)
 	for i := 0; i < 2; i++ {
-		if err := uc.Upload(context.Background(), 3, 39.99, 116.47); err != nil {
+		if err := uc.Upload(context.Background(), 0, 3, 39.99, 116.47); err != nil {
 			t.Fatalf("upload: %v", err)
 		}
 	}

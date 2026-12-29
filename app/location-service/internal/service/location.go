@@ -8,6 +8,7 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/location/v1"
 	"qingju-bike/app/location-service/internal/biz"
+	pkgauth "qingju-bike/pkg/auth"
 )
 
 // LocationService 定位服务实现
@@ -31,24 +32,24 @@ func toPointPB(p *biz.LocationPoint) *v1.LocationPoint {
 	}
 }
 
-// UploadLocation 上报轨迹点
+// UploadLocation 上报轨迹点（userID 取自 JWT，归属校验见 biz；内网 gRPC 调用 userID=0 跳过）
 func (s *LocationService) UploadLocation(ctx context.Context, req *v1.UploadLocationRequest) (*common.Empty, error) {
-	if err := s.uc.Upload(ctx, req.OrderId, req.Latitude, req.Longitude); err != nil {
+	if err := s.uc.Upload(ctx, pkgauth.UserID(ctx), req.OrderId, req.Latitude, req.Longitude); err != nil {
 		return nil, err
 	}
 	return &common.Empty{}, nil
 }
 
-// GetLatestLocation 最新位置
+// GetLatestLocation 最新位置（userID 取自 JWT，归属校验见 biz）
 func (s *LocationService) GetLatestLocation(ctx context.Context, req *v1.GetLatestLocationRequest) (*v1.LocationPoint, error) {
-	p, err := s.uc.Latest(ctx, req.OrderId)
+	p, err := s.uc.Latest(ctx, pkgauth.UserID(ctx), req.OrderId)
 	if err != nil {
 		return nil, err
 	}
 	return toPointPB(p), nil
 }
 
-// GetTrack 完整轨迹
+// GetTrack 完整轨迹（userID 取自 JWT，归属校验见 biz）
 func (s *LocationService) GetTrack(ctx context.Context, req *v1.GetTrackRequest) (*v1.GetTrackReply, error) {
 	var from, to time.Time
 	if req.FromTime > 0 {
@@ -57,7 +58,7 @@ func (s *LocationService) GetTrack(ctx context.Context, req *v1.GetTrackRequest)
 	if req.ToTime > 0 {
 		to = time.Unix(req.ToTime, 0)
 	}
-	points, err := s.uc.Track(ctx, req.OrderId, from, to)
+	points, err := s.uc.Track(ctx, pkgauth.UserID(ctx), req.OrderId, from, to)
 	if err != nil {
 		return nil, err
 	}

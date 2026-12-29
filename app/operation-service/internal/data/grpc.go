@@ -9,6 +9,7 @@ import (
 
 	bikev1 "qingju-bike/api/bike/v1"
 	"qingju-bike/app/operation-service/internal/biz"
+	"qingju-bike/pkg/grpcx"
 )
 
 // NewBikeStatusClient 连接 bike-service gRPC；addr 为空返回 (nil, cleanup, nil)。
@@ -16,7 +17,7 @@ func NewBikeStatusClient(ctx context.Context, addr string) (biz.BikeStatusClient
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
