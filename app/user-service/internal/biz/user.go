@@ -64,7 +64,7 @@ func (uc *UserUseCase) Register(ctx context.Context, phone, password, nickname s
 	if _, err := uc.repo.FindByPhone(ctx, phone); err == nil {
 		return 0, errors.UserExists("phone %s already registered", phone)
 	}
-	salt, err := utils.RandomToken(8)
+	salt, err := utils.RandomToken(16)
 	if err != nil {
 		return 0, errors.Internal("gen salt: %v", err)
 	}
