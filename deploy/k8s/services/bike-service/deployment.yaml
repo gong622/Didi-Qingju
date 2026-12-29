@@ -1,0 +1,81 @@
+# bike-service-service 部署模板（依据 deploy/k8s/services/user-service/deployment.yaml 生成）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bike-service
+  namespace: qingju
+  labels:
+    app: bike-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: bike-service
+  template:
+    metadata:
+      labels:
+        app: bike-service
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: bike-service
+          image: registry.example.com/qingju/bike-service:v0.1.0  # 替换为真实镜像
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8101  # HTTP
+            - containerPort: 9101  # gRPC
+          envFrom:
+            - configMapRef:
+                name: qingju-common-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: JWT_SECRET
+            - name: MYSQL_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: MYSQL_DSN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8101
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8101
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bike-service
+  namespace: qingju
+spec:
+  selector:
+    app: bike-service
+  ports:
+    - name: http
+      port: 8101
+      targetPort: 8101
+    - name: grpc
+      port: 9101
+      targetPort: 9101

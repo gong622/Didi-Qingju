@@ -1,0 +1,53 @@
+# 青桔单车 CI：vet + build + test（push / PR 触发）
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: vet / build / test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: gofmt 检查（列出未格式化文件即失败）
+        run: |
+          unformatted=$(gofmt -l . | grep -v '^third_party/' || true)
+          if [ -n "$unformatted" ]; then
+            echo "以下文件未通过 gofmt："
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test -race
+        # CI 为 ubuntu-latest（CGO 可用），开启竞态检测覆盖并发状态机
+        run: go test -race ./...
+
+      - name: coverage gate
+        # 门槛 15% 为当前基线，后续每次迭代只升不降
+        run: |
+          go test -coverpkg=./app/... -coverprofile=coverage.out ./...
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')
+          echo "app statement coverage: ${total}%"
+          awk -v t="$total" 'BEGIN { exit (t >= 15 ? 0 : 1) }' || {
+            echo "coverage ${total}% is below the 15% floor"
+            exit 1
+          }

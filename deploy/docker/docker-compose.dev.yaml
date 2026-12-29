@@ -58,6 +58,11 @@ services:
       - "9092:9092"
     volumes:
       - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
 
   # MQTT broker：IoT 车锁消息接入（MQTTX 可直连 11883 调试，管理台 18083 默认 admin/public）
   # 宿主端口 11883 避让其他项目占用的 1883
@@ -98,6 +103,12 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      # /healthz 由 nginx 自身直接返回 200（见 nginx.conf），不依赖宿主机业务服务
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8088/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
   mysql-data:
