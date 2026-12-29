@@ -13,7 +13,7 @@ payment-service（HTTP :8103 / gRPC :9103，kratos 应用名 `payment-service`�
 | --- | --- | --- |
 | CreatePayment | POST /api/v1/payments | 创建支付单（微信/支付宝占位），channel 空默认 mock；biz_type 决定回调目标（空=order） |
 | QueryPayment | GET /api/v1/payments/{payment_id} | 查询支付状态 |
-| Refund | POST /api/v1/payments/{payment_id}/refund | 发起退款（仅已成功可退，金额不可超实付；骨架期直接置已退款） |
+| Refund | POST /api/v1/payments/{payment_id}/refund | 发起退款（支持部分退款多次；`ApplyRefund` 原子扣减防并发超退，退满置已退款；流水落 `payment_refunds` 表） |
 | MockConfirmPayment | POST /api/v1/payments/{payment_id}/mock/confirm | 模拟渠道回调：待支付置成功并按 biz_type 回调业务方；仅 mock 渠道支持，幂等 |
 | ClosePayment | POST /api/v1/payments/{payment_id}/close | 关闭待支付支付单（业务侧放弃支付）；仅待支付可关，已关闭幂等返回 |
 
@@ -38,7 +38,7 @@ kratos 单体分层（目录 `app/payment-service/`）：
 
 - **payments**（`internal/data/data.go` `PaymentPO`）：`id`(主键，雪花 ID `idgen.Next`)、`order_id`(索引)、`user_id`(索引)、`channel`(size 16)、`amount_cent`、`status`、`transaction_id`(size 64)、`biz_type`(size 16，default `order`)、`created_at`、`paid_at`(*time.Time，未支付为 NULL)、`updated_at`。
 - 状态机（`biz/payment.go`）：待支付(0) → 成功(1)（`MockConfirm`，已成功幂等）/ 已关闭(4)（`Close`，已关闭幂等）；成功 → 已退款(3)（`Refund`）；成功/已退款/已失败/已关闭不可确认或关闭。存量数据 `biz_type` 为空按 `order` 处理（`normalizePOBizType`）。
-- 幂等/一致性要点：`MockConfirm` 已成功直接返回；回调业务方失败仅记日志，依赖业务侧（订单 `ConfirmOrderPaid` 幂等 / 购卡 `ConfirmCardPaid` CAS）查询对账补偿。
+- 幂等/一致性要点：`MockConfirm` CAS 防并发覆盖；回调成功即标记 `callback_confirmed`，失败由补偿扫描（`biz/callback_sweep.go`，默认 300s 周期/5min stale）重发，业务侧幂等（订单 `ConfirmOrderPaid` / 购卡 `ConfirmCardPaid` 含「已支付缺卡补偿激活」）。
 
 ## 5. 依赖关系
 
@@ -70,7 +70,7 @@ kratos 单体分层（目录 `app/payment-service/`）：
 ## 7. 扩展点与已知限制
 
 - 真实渠道（微信/支付宝）：当前 `pay_params` 为占位字符串，`MockConfirmPayment` 在真实渠道接入后应由渠道回调层替代；渠道异步回调/签名验签/重试机制为待确认项。
-- 回调无自动重试：业务方回调失败仅记日志，依赖查询接口人工/工具对账补偿。
-- `Refund` 骨架期为直接置状态，未对接渠道退款；不支持部分退多次（一次性置为已退款）。
+- 回调无自动重试已解决（2026-12-28）：新增回调补偿后台服务（`CallbackCompensateService`），未确认支付单周期性重发回调。
+- `Refund` 已支持部分退款多次与流水追溯（`payment_refunds` 表 + `payments.refunded_cent`，2026-12-28）；渠道退款执行层（真实渠道）仍未实现，流水 status=处理中/成功（mock 即时成功）。
 - 回调路由仅支持 order / ride_card 两类，未知 biz_type 落入 default（按 order 处理）。
 - 回调目标客户端地址为空时，支付单照常成功但业务方不获知（记 Error 日志），需对账补偿。

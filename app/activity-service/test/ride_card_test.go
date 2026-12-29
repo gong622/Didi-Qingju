@@ -215,7 +215,7 @@ func TestApplyBenefitFreeWithinTwoHours(t *testing.T) {
 	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
 
 	// 60 分钟、计费 150 分（起步价内）→ 全免
-	b, err := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, 150)
+	b, err := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, defaultFeeAt)
 	if err != nil {
 		t.Fatalf("apply benefit: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestApplyBenefitOvertimeHalfPrice(t *testing.T) {
 	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
 
 	// 150 分钟：fee=950（150 起步 + 8*100），fee(120)=750 → 超出 200，五折应付 100，抵扣 850
-	b, _ := uc.ApplyBenefit(context.Background(), 7, 100, 150, 950, 750)
+	b, _ := uc.ApplyBenefit(context.Background(), 7, 100, 150, 950, defaultFeeAt)
 	if !b.Applied || b.DiscountCent != 850 {
 		t.Fatalf("discount = %d, want 850 (overtime half price)", b.DiscountCent)
 	}
@@ -246,7 +246,7 @@ func TestApplyBenefitPriorityCountedFirstThenExpiry(t *testing.T) {
 	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
 
 	// 单次券剩余 1 < 周卡剩余 7 → 先用单次券
-	b, _ := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, 150)
+	b, _ := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, defaultFeeAt)
 	if b.UserRideCardID != 10 {
 		t.Fatalf("card = %d, want single ticket 10", b.UserRideCardID)
 	}
@@ -264,7 +264,7 @@ func TestApplyBenefitExhaustedCardSkipped(t *testing.T) {
 	seedUserCard(repo, 10, 7, p.ID, 7, 0, 7*24*time.Hour) // 次数已用尽
 	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
 
-	b, err := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, 150)
+	b, err := uc.ApplyBenefit(context.Background(), 7, 100, 60, 150, defaultFeeAt)
 	if err != nil {
 		t.Fatalf("apply benefit: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestApplyBenefitUnlimitedCardNotConsumed(t *testing.T) {
 	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
 
 	for i := 0; i < 3; i++ {
-		b, _ := uc.ApplyBenefit(context.Background(), 7, 100+int64(i), 60, 150, 150)
+		b, _ := uc.ApplyBenefit(context.Background(), 7, 100+int64(i), 60, 150, defaultFeeAt)
 		if !b.Applied {
 			t.Fatalf("ride %d: unlimited card should apply", i)
 		}
@@ -300,4 +300,132 @@ func TestListUserCardsMarksExpiredLazily(t *testing.T) {
 	if len(cards) != 1 || cards[0].Status != biz.UserRideCardStatusExpired {
 		t.Fatalf("card status = %d, want expired", c.Status)
 	}
+}
+
+// defaultFeeAt 与默认计费参数一致的计费函数（工作日档：起步 150/30min，每 15 分钟 100，封顶 1500）
+func defaultFeeAt(m int64) int64 {
+	if m <= 30 {
+		return 150
+	}
+	units := (m - 30 + 14) / 15
+	fee := 150 + units*100
+	if fee > 1500 {
+		fee = 1500
+	}
+	return fee
+}
+
+// 免费时长以卡套餐 free_minutes 为唯一事实源：free=60 的卡骑行 90 分钟，
+// 超时部分 = fee(90)-fee(60) = 550-350 = 200，五折应付 100，抵扣 450
+func TestApplyBenefitUsesCardFreeMinutes(t *testing.T) {
+	repo := newMemoryRideCardRepo()
+	p := seedProduct(t, repo, 1, "monthly", 0)
+	p.FreeMinutes = 60 // 覆盖套餐免费时长为 60 分钟
+	seedUserCard(repo, 10, 7, p.ID, 0, 0, 30*24*time.Hour)
+	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
+
+	b, err := uc.ApplyBenefit(context.Background(), 7, 100, 90, 550, defaultFeeAt)
+	if err != nil {
+		t.Fatalf("apply benefit: %v", err)
+	}
+	if !b.Applied || b.DiscountCent != 450 {
+		t.Fatalf("benefit = %+v, want applied discount 450 (card free_minutes=60)", b)
+	}
+}
+
+// 回调自愈：购卡单已支付但卡缺失（历史激活失败）时，重发回调补建卡
+func TestConfirmPaidHealsMissingCard(t *testing.T) {
+	repo := newMemoryRideCardRepo()
+	p := seedProduct(t, repo, 1, "monthly", 0)
+	co := &biz.CardOrder{ID: 500, UserID: 7, ProductID: p.ID, AmountCent: p.PriceCent, Status: biz.CardOrderStatusPaid, PaymentID: 900}
+	repo.cardOrders[co.ID] = co
+	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
+	ctx := context.Background()
+
+	activated, err := uc.ConfirmPaid(ctx, co.ID, 900)
+	if err != nil {
+		t.Fatalf("confirm paid (heal): %v", err)
+	}
+	if !activated {
+		t.Fatal("missing-card confirm should activate card (compensation)")
+	}
+	cards, _ := uc.ListUserCards(ctx, 7)
+	if len(cards) != 1 {
+		t.Fatalf("user cards after heal = %d, want 1", len(cards))
+	}
+	// 再次回调：卡已存在，幂等返回
+	activated, err = uc.ConfirmPaid(ctx, co.ID, 900)
+	if err != nil || activated {
+		t.Fatalf("second confirm should be idempotent (activated=%v err=%v)", activated, err)
+	}
+	if len(cards) != 1 {
+		t.Fatalf("duplicate heal should not create another card, cards = %d", len(cards))
+	}
+}
+
+// 套餐管理：创建（校验）与上/下架
+func TestProductAdminLifecycle(t *testing.T) {
+	repo := newMemoryRideCardRepo()
+	uc := biz.NewRideCardUseCase(repo, nil, newTestLogger())
+	ctx := context.Background()
+
+	if _, err := uc.CreateProduct(ctx, &biz.RideCardProduct{Code: "", Title: "x", PriceCent: 100, ValidDays: 30}); err == nil {
+		t.Fatal("empty code should be rejected")
+	}
+	if _, err := uc.CreateProduct(ctx, &biz.RideCardProduct{Code: "m1", Title: "月卡", PriceCent: 0, ValidDays: 30}); err == nil {
+		t.Fatal("zero price should be rejected")
+	}
+	p, err := uc.CreateProduct(ctx, &biz.RideCardProduct{
+		Code: "m1", Title: "月卡", PriceCent: 2500, OriginalPriceCent: 3000,
+		ValidDays: 30, RideCount: 0, FreeMinutes: 90, OvertimeDiscountPct: 50,
+		Description: "新套餐", Tag: "新",
+	})
+	if err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if p.Status != biz.RideCardProductOnSale {
+		t.Fatalf("new product status = %d, want on sale", p.Status)
+	}
+
+	// 下架后不在售列表消失，购买被拒
+	if _, err := uc.SetProductStatus(ctx, p.ID, biz.RideCardProductOffline); err != nil {
+		t.Fatalf("offline product: %v", err)
+	}
+	products, _ := uc.ListProducts(ctx)
+	for _, lp := range products {
+		if lp.ID == p.ID {
+			t.Fatal("offline product should not be listed")
+		}
+	}
+	if _, err := uc.Purchase(ctx, 7, p.ID); err == nil {
+		t.Fatal("purchase offline product should fail")
+	}
+
+	// 非法状态值拒绝
+	if _, err := uc.SetProductStatus(ctx, p.ID, 99); err == nil {
+		t.Fatal("invalid status should be rejected")
+	}
+}
+
+func (m *memoryRideCardRepo) SaveProduct(ctx context.Context, p *biz.RideCardProduct) error {
+	cp := *p
+	m.products[p.ID] = &cp
+	return nil
+}
+
+func (m *memoryRideCardRepo) UpdateProductStatus(ctx context.Context, id int64, status int32) error {
+	if p, ok := m.products[id]; ok {
+		p.Status = status
+	}
+	return nil
+}
+
+func (m *memoryRideCardRepo) FindUserCardByCardOrder(ctx context.Context, cardOrderID int64) (*biz.UserRideCard, error) {
+	for _, c := range m.userCards {
+		if c.CardOrderID == cardOrderID {
+			cp := *c
+			return &cp, nil
+		}
+	}
+	return nil, nil
 }

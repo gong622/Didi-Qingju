@@ -78,9 +78,9 @@ kratos 单体分层（目录 `app/activity-service/`）：
 
 ## 7. 扩展点与已知限制
 
-- 套餐管理接口未开放：`ride_card_products` 仅靠启动种子数据，运营增删改套餐入口为待确认项。
+- 套餐管理接口已开放（2026-12-28）：`CreateRideCardProduct`（POST /api/v1/ride-cards/products）与 `SetRideCardProductStatus`（PUT /api/v1/ride-cards/products/{id}/status），均需 admin 角色；code 唯一索引冲突返回 409。删除套餐仍不支持。
 - 优惠券接口未接 admin 鉴权细分（`CreateCoupon` 为运营侧但当前无 admin 校验，依赖网关/调用方约束，待确认）。
 - 用户券过期状态（status=2）无后台翻转任务，仅在查询/核销时按 `expire_at` 即时判断；已过期券不改库。
-- 卡权益参数 `free_minutes`（120 分钟）需与 order-service `RideCardFreeMinutes` 常量保持一致，order 侧据此计算 `fee_free_cent`；套餐侧改值时存在两侧配置漂移风险。
+- 免费时长以卡套餐 `free_minutes` 为唯一事实源（2026-12-28 收敛）：`ApplyRideCardBenefitRequest` 新增 `fee_params`（order 当前订单档位计费参数），activity 按每张卡的 free_minutes 自行计算免费节点费用，order 侧 `RideCardFreeMinutes` 硬编码已删除；`fee_params` 缺省时（历史调用方）回落旧字段 `fee_free_cent`。
 - 抵扣计算依赖调用方（order-service）传入的 `fee_cent` / `fee_free_cent`，本服务不做计费复核。
-- 回调激活失败（如落库失败）时购卡单已置已支付，卡未生成的补偿流程为待确认项。
+- 回调激活失败已闭环（2026-12-28）：`ConfirmPaid` 对「已支付但卡缺失」的购卡单补偿补建卡（幂等：卡已存在直接返回），配合 payment 侧回调补偿扫描（未确认则周期重发）形成自愈闭环。

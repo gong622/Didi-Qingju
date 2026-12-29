@@ -62,6 +62,13 @@ service PaymentService {
   // 无已缴押金时幂等返回 NONE；订单正常结算后由 order-service 调用
   rpc ReleaseDeposit (ReleaseDepositRequest) returns (DepositStatus) {
   }
+
+  // ListRefunds 查询支付单退款流水（含部分退款明细）
+  rpc ListRefunds (ListRefundsRequest) returns (ListRefundsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/payments/{payment_id}/refunds"
+    };
+  }
 }
 
 // Payment 支付单实体
@@ -124,4 +131,22 @@ message DepositStatus {
   string status = 1;      // NONE=未缴押金 HELD=押金已缴（在存）
   int64 payment_id = 2;   // 押金支付单 ID（NONE 时为 0）
   int64 amount_cent = 3;  // 押金金额（NONE 时为 0）
+}
+
+message ListRefundsRequest {
+  int64 payment_id = 1;
+}
+
+message RefundRecord {
+  int64 refund_id = 1;    // 退款流水 ID
+  int64 payment_id = 2;   // 关联支付单 ID
+  int64 amount_cent = 3;  // 本次退款金额（分）
+  int32 status = 4;       // 0=处理中 1=成功（mock 渠道） 2=失败
+  string reason = 5;      // 退款原因
+  int64 created_at = 6;   // Unix 秒
+}
+
+message ListRefundsReply {
+  repeated RefundRecord refunds = 1;
+  int64 refunded_total_cent = 2; // 累计已退款金额（分）
 }

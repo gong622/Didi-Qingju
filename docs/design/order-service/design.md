@@ -83,5 +83,5 @@ kratos 单体分层（目录 `app/order-service/`）：
 - `activity` 为 nil（未配置地址）时用券结算直接报错、卡抵扣不可用；`payment` 为 nil 时不建支付单，依赖 EnsureOrderPayment 自愈。
 - 节假日日历与挪车费默认内存态 + operation_settings 持久化，缺省节假日为空、挪车费默认 1000 分。
 - `AutoSettleService` 为单实例内存定时器，多副本部署下会重复扫单，依赖 `Finish` 状态校验兜底幂等；分布式锁为待确认项。
-- 计费规则（2026-12 调价基准）硬编码于 `biz/order.go` 常量；费率热更新、订单取消（status=2 无创建入口）为待确认项。
+- 计费参数已配置化（2026-12-28）：`FeePlan` 快照（两档起步/封顶、起步时长、计费周期、周期费、最低收费）经 `operation_settings` 键 `fee_plan` 持久化，`PUT /api/v1/order-configs/fee-plan`（admin）下发热更新，非法快照整体拒绝；内置常量仅作缺省。订单取消（status=2 无创建入口）仍为待确认项。
 - 订单与支付为最终一致：`ConfirmOrderPaid` 回调失败依赖 payment 侧查询接口对账补偿。

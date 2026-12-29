@@ -94,6 +94,9 @@ func main() {
 	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, activityClient, logger)
 	svc := service.NewPaymentService(useCase)
 
+	// 回调补偿后台服务：已成功未确认的支付单周期性重发业务回调（业务侧幂等，重发安全）
+	compensate := biz.NewCallbackCompensateService(useCase, biz.CallbackSweepOptions{}, logger)
+
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)
 
@@ -101,7 +104,7 @@ func main() {
 		kratos.Name("payment-service"),
 		kratos.Version("v0.1.0"),
 		kratos.Logger(logger),
-		kratos.Server(httpSrv, grpcSrv),
+		kratos.Server(httpSrv, grpcSrv, compensate),
 	)
 
 	if err := app.Run(); err != nil {

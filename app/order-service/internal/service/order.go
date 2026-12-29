@@ -7,6 +7,7 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/order/v1"
 	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/errors"
 	pkgauth "qingju-bike/pkg/auth"
 )
 
@@ -150,6 +151,20 @@ func toConfigPB(cfg *biz.OperationSettings) *v1.OrderConfig {
 	return &v1.OrderConfig{
 		HolidayDates:      cfg.HolidayDates,
 		ForceReturnFeeCent: cfg.ForceReturnFeeCent,
+		FeePlan:           toFeePlanPB(cfg.FeePlan),
+	}
+}
+
+func toFeePlanPB(p biz.FeePlan) *v1.FeePlan {
+	return &v1.FeePlan{
+		WeekdayBaseFeeCent:  p.WeekdayBaseFeeCent,
+		WeekdayCapCent:      p.WeekdayCapCent,
+		HolidayBaseFeeCent:  p.HolidayBaseFeeCent,
+		HolidayCapCent:      p.HolidayCapCent,
+		BaseDurationMinutes: int32(p.BaseDurationMinute),
+		UnitDurationMinutes: int32(p.UnitDurationMinute),
+		UnitFeeCent:         p.UnitFeeCent,
+		MinChargeCent:       p.MinChargeCent,
 	}
 }
 
@@ -174,6 +189,28 @@ func (s *OrderService) SetHolidayDates(ctx context.Context, req *v1.SetHolidayDa
 // SetForceReturnFee 配置强制还车挪车费（admin）
 func (s *OrderService) SetForceReturnFee(ctx context.Context, req *v1.SetForceReturnFeeRequest) (*v1.OrderConfig, error) {
 	cfg, err := s.uc.SetForceReturnFee(ctx, req.FeeCent)
+	if err != nil {
+		return nil, err
+	}
+	return toConfigPB(cfg), nil
+}
+
+// SetFeePlan 配置计费参数（admin）
+func (s *OrderService) SetFeePlan(ctx context.Context, req *v1.SetFeePlanRequest) (*v1.OrderConfig, error) {
+	if req.FeePlan == nil {
+		return nil, errors.BadRequest("fee_plan is required")
+	}
+	plan := biz.FeePlan{
+		WeekdayBaseFeeCent: req.FeePlan.WeekdayBaseFeeCent,
+		WeekdayCapCent:     req.FeePlan.WeekdayCapCent,
+		HolidayBaseFeeCent: req.FeePlan.HolidayBaseFeeCent,
+		HolidayCapCent:     req.FeePlan.HolidayCapCent,
+		BaseDurationMinute: int64(req.FeePlan.BaseDurationMinutes),
+		UnitDurationMinute: int64(req.FeePlan.UnitDurationMinutes),
+		UnitFeeCent:        req.FeePlan.UnitFeeCent,
+		MinChargeCent:      req.FeePlan.MinChargeCent,
+	}
+	cfg, err := s.uc.SetFeePlan(ctx, plan)
 	if err != nil {
 		return nil, err
 	}

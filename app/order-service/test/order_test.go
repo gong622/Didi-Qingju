@@ -20,21 +20,47 @@ type memoryOrderRepo struct {
 	orders map[int64]*biz.Order
 }
 
+// 以值拷贝模拟数据库行语义，避免 biz 层修改内存对象导致 CAS 假失败
 func (m *memoryOrderRepo) Save(ctx context.Context, o *biz.Order) error {
-	m.orders[o.ID] = o
+	cp := *o
+	m.orders[o.ID] = &cp
 	return nil
 }
 
 func (m *memoryOrderRepo) FindByID(ctx context.Context, id int64) (*biz.Order, error) {
 	if o, ok := m.orders[id]; ok {
-		return o, nil
+		cp := *o
+		return &cp, nil
 	}
 	return nil, errNotFound{}
 }
 
 func (m *memoryOrderRepo) Update(ctx context.Context, o *biz.Order) error {
-	m.orders[o.ID] = o
+	cp := *o
+	m.orders[o.ID] = &cp
 	return nil
+}
+
+// UpdateWithStatusCheck 内存版 CAS：按值拷贝模拟数据库行语义，仅库中 status == fromStatus 时写入
+func (m *memoryOrderRepo) UpdateWithStatusCheck(ctx context.Context, o *biz.Order, fromStatus int32) (bool, error) {
+	cur, ok := m.orders[o.ID]
+	if !ok || cur.Status != fromStatus {
+		return false, nil
+	}
+	cp := *o
+	m.orders[o.ID] = &cp
+	return true, nil
+}
+
+// UpdateWithPayStatusCheck 内存版 CAS：仅库中 pay_status == fromStatus 时写入
+func (m *memoryOrderRepo) UpdateWithPayStatusCheck(ctx context.Context, o *biz.Order, fromStatus int32) (bool, error) {
+	cur, ok := m.orders[o.ID]
+	if !ok || cur.PayStatus != fromStatus {
+		return false, nil
+	}
+	cp := *o
+	m.orders[o.ID] = &cp
+	return true, nil
 }
 
 func (m *memoryOrderRepo) ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*biz.Order, int64, error) {
@@ -68,10 +94,11 @@ func (m *memoryOrderRepo) FindActiveByBikeNo(ctx context.Context, bikeNo string)
 
 // fakeBikeClient 内存版 bike-service 客户端，记录 SetBikeStatus 调用
 type fakeBikeClient struct {
-	bikes  map[string]*biz.BikeInfo
-	called []string
-	parked []string
-	check  *biz.LocationCheck // ValidateLocation 固定返回值；nil 时默认区内且可还车
+	bikes    map[string]*biz.BikeInfo
+	called   []string
+	parked   []string
+	check    *biz.LocationCheck // ValidateLocation 固定返回值；nil 时默认区内且可还车
+	lockFail bool              // true 模拟车辆已被并发抢占
 }
 
 func (f *fakeBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeInfo, error) {
@@ -79,6 +106,19 @@ func (f *fakeBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeI
 		return b, nil
 	}
 	return nil, errNotFound{}
+}
+
+func (f *fakeBikeClient) TryLockBike(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, error) {
+	if f.lockFail {
+		return false, nil
+	}
+	b, ok := f.bikes[bikeNo]
+	if !ok || b.Status != fromStatus {
+		return false, nil
+	}
+	b.Status = toStatus
+	f.called = append(f.called, bikeNo)
+	return true, nil
 }
 
 func (f *fakeBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, status int32) error {
@@ -162,7 +202,7 @@ func (f *fakeActivityClient) UseCoupon(ctx context.Context, userCouponID, userID
 	return f.info, nil
 }
 
-func (f *fakeActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*biz.CardBenefit, error) {
+func (f *fakeActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent int64, feeParams *biz.RideFeeParams) (*biz.CardBenefit, error) {
 	f.benefitCalled++
 	if f.benefit == nil {
 		return &biz.CardBenefit{Applied: false}, nil
@@ -676,6 +716,9 @@ func backdateOrder(t *testing.T, repo *memoryOrderRepo, id int64, minutes int) {
 		t.Fatalf("find order: %v", err)
 	}
 	o.StartTime = time.Now().Add(-time.Duration(minutes) * time.Minute)
+	if err := repo.Update(context.Background(), o); err != nil {
+		t.Fatalf("update backdated order: %v", err)
+	}
 }
 
 func TestFinishNoLongerAutoAppliesCard(t *testing.T) {

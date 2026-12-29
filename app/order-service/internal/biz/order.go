@@ -48,10 +48,16 @@ type Order struct {
 	PaymentID       int64       // 关联支付单 ID（未创建时为 0）
 }
 
-// RideCardFreeMinutes 骑行卡套餐免费时长（分钟）。
-// 与 activity-service 种子套餐 ride_card_products.free_minutes=120 保持一致；
-// order 侧用它计算免费时长节点的计费金额传给 activity（fee_free_cent）。
-const RideCardFreeMinutes = 120
+// RideFeeParams 骑行卡权益计算的订单档位计费参数（分/分钟）。
+// 免费时长以卡套餐 free_minutes 为唯一事实源（activity 按此自行计算免费节点费用），
+// 不再在 order 侧维护 RideCardFreeMinutes 硬编码，消除双份配置漂移。
+type RideFeeParams struct {
+	BaseFeeCent        int64 // 当前档位起步价（含 BaseDurationMinute）
+	CapCent            int64 // 当前档位封顶
+	BaseDurationMinute int64 // 起步包含时长（分钟）
+	UnitDurationMinute int64 // 超时计费周期（分钟，向上取整）
+	UnitFeeCent        int64 // 每计费周期费用
+}
 
 // ForceReturnFeeCent 强制还车挪车费默认值（不在还车点/运营区外还车时加收，默认 10 元）。
 // 实际取值可经运营配置下发（operation_settings 表 force_return_fee_cent 键），见 settings.go。
@@ -82,8 +88,9 @@ func (o *Order) PayAmount() int64 {
 	if o.RideCardID > 0 && pay <= 0 && o.HandlingFeeCent == 0 {
 		return 0
 	}
-	if pay < MinChargeCent {
-		pay = MinChargeCent
+	minCharge := CurrentFeePlan().MinChargeCent
+	if pay < minCharge {
+		pay = minCharge
 	}
 	return pay + o.HandlingFeeCent
 }
@@ -93,6 +100,10 @@ type OrderRepo interface {
 	Save(ctx context.Context, o *Order) error
 	FindByID(ctx context.Context, id int64) (*Order, error)
 	Update(ctx context.Context, o *Order) error
+	// UpdateWithStatusCheck 带前置状态的 CAS 更新：仅当库中 status == fromStatus 时写入
+	UpdateWithStatusCheck(ctx context.Context, o *Order, fromStatus int32) (bool, error)
+	// UpdateWithPayStatusCheck 带前置支付状态的 CAS 更新：仅当 pay_status == fromStatus 时写入
+	UpdateWithPayStatusCheck(ctx context.Context, o *Order, fromStatus int32) (bool, error)
 	ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*Order, int64, error)
 	ListStaleRiding(ctx context.Context, before time.Time, limit int) ([]*Order, error)
 	FindActiveByBikeNo(ctx context.Context, bikeNo string) (*Order, error)
@@ -117,6 +128,8 @@ type LocationCheck struct {
 // BikeClient bike-service gRPC 客户端接口（data 层实现；nil 表示未配置、跳过跨服务调用）
 type BikeClient interface {
 	GetBike(ctx context.Context, bikeNo string) (*BikeInfo, error)
+	// TryLockBike 原子抢占车辆状态（防同一辆车并发双开）
+	TryLockBike(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, error)
 	SetBikeStatus(ctx context.Context, bikeNo string, status int32) error
 	SetBikeStatusAt(ctx context.Context, bikeNo string, status int32, lat, lng float64) error
 	ValidateLocation(ctx context.Context, lat, lng float64) (*LocationCheck, error)
@@ -155,7 +168,9 @@ type ActivityClient interface {
 	UseCoupon(ctx context.Context, userCouponID, userID, orderAmountCent int64) (*CouponInfo, error)
 	// ApplyRideCardBenefit 结算时应用骑行卡权益：选卡+算抵扣+原子扣次。
 	// feeFreeCent 为免费时长节点的计费金额（按 RideCardFreeMinutes 计算）。
-	ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*CardBenefit, error)
+	// Deprecated: 免费时长以卡套餐为唯一事实源，改传 feeParams（当前订单档位计费参数），
+	// activity 按每张卡的 free_minutes 自行计算免费节点费用。
+	ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent int64, feeParams *RideFeeParams) (*CardBenefit, error)
 }
 
 // OrderUseCase 订单用例
@@ -179,10 +194,11 @@ func NewOrderUseCase(repo OrderRepo, bike BikeClient, payment PaymentClient, act
 	}
 }
 
-// 计费规则（2026-12 调价基准：开锁时刻规则生效，中途调价不影响当前订单）：
+// 计费规则默认值（2026-12 调价基准：开锁时刻规则生效，中途调价不影响当前订单）：
 // 人力单车——工作日 1.5 元含 30 分钟，超后每 15 分钟 1 元，封顶 15 元；
 // 周末/法定节假日 1.8 元含 30 分钟，超后每 15 分钟 1 元，封顶 18 元；
 // 时长向上取整到计费周期；结算后不足最低收费按最低收费计。
+// 参数可经管理端 SetFeePlan 运营下发（持久化 + 热更新），缺省回落到此处。
 const (
 	baseDurationMinute = 30
 	unitFeeCent        = 100
@@ -196,6 +212,64 @@ const (
 	// MinChargeCent 最低收费：结算金额不足 0.5 元按 0.5 元计（含券抵扣后）
 	MinChargeCent = 50
 )
+
+// FeePlan 计费参数快照（可运营下发热更新；零值字段回落默认）
+type FeePlan struct {
+	WeekdayBaseFeeCent int64
+	WeekdayCapCent     int64
+	HolidayBaseFeeCent int64
+	HolidayCapCent     int64
+	BaseDurationMinute int64
+	UnitDurationMinute int64
+	UnitFeeCent        int64
+	MinChargeCent      int64
+}
+
+// DefaultFeePlan 内置默认计费参数（与骨架期硬编码一致）
+func DefaultFeePlan() FeePlan {
+	return FeePlan{
+		WeekdayBaseFeeCent: weekdayBaseFeeCent,
+		WeekdayCapCent:     weekdayCapCent,
+		HolidayBaseFeeCent: holidayBaseFeeCent,
+		HolidayCapCent:     holidayCapCent,
+		BaseDurationMinute: baseDurationMinute,
+		UnitDurationMinute: unitDurationMinute,
+		UnitFeeCent:        unitFeeCent,
+		MinChargeCent:      MinChargeCent,
+	}
+}
+
+// feePlanSnapshot 计费参数内存快照（读经 RLock，写整体替换，读者只见完整快照）
+var (
+	feePlanMu      sync.RWMutex
+	feePlanCurrent = DefaultFeePlan()
+)
+
+// SetFeePlanSnapshot 运营下发计费参数（非法值整体拒绝，保持旧快照不变）
+func SetFeePlanSnapshot(p FeePlan) error {
+	def := DefaultFeePlan()
+	if p.BaseDurationMinute <= 0 {
+		p.BaseDurationMinute = def.BaseDurationMinute
+	}
+	if p.UnitDurationMinute <= 0 {
+		p.UnitDurationMinute = def.UnitDurationMinute
+	}
+	if p.UnitFeeCent < 0 || p.WeekdayBaseFeeCent < 0 || p.HolidayBaseFeeCent < 0 ||
+		p.MinChargeCent < 0 || p.WeekdayCapCent < p.WeekdayBaseFeeCent || p.HolidayCapCent < p.HolidayBaseFeeCent {
+		return errors.BadRequest("invalid fee plan: base/cap/fee must be >= 0 and cap >= base")
+	}
+	feePlanMu.Lock()
+	feePlanCurrent = p
+	feePlanMu.Unlock()
+	return nil
+}
+
+// CurrentFeePlan 当前生效计费参数快照
+func CurrentFeePlan() FeePlan {
+	feePlanMu.RLock()
+	defer feePlanMu.RUnlock()
+	return feePlanCurrent
+}
 
 // holidayDates 法定节假日日历（CST 日期 YYYY-MM-DD）。骨架期默认为空，
 // 后续由运营配置（配置中心/管理后台下发），不影响周末档判断。
@@ -243,57 +317,80 @@ func IsHolidayRate(start time.Time) bool {
 	return wd == time.Saturday || wd == time.Sunday
 }
 
-// CalculateFee 按开锁时刻档位与骑行时长计费（分）：起步含 30 分钟，超出向上取整到 15 分钟周期，封顶
+// CalculateFee 按开锁时刻档位与骑行时长计费（分）：起步含 base 分钟，超出向上取整到计费周期，封顶
 func CalculateFee(start time.Time, minutes int64) int64 {
-	var baseFee, capCent int64 = weekdayBaseFeeCent, weekdayCapCent
+	plan := CurrentFeePlan()
+	var baseFee, capCent int64 = plan.WeekdayBaseFeeCent, plan.WeekdayCapCent
 	if IsHolidayRate(start) {
-		baseFee, capCent = holidayBaseFeeCent, holidayCapCent
+		baseFee, capCent = plan.HolidayBaseFeeCent, plan.HolidayCapCent
 	}
-	if minutes <= baseDurationMinute {
+	if minutes <= plan.BaseDurationMinute {
 		return baseFee
 	}
-	extra := minutes - baseDurationMinute
-	units := (extra + unitDurationMinute - 1) / unitDurationMinute
-	fee := baseFee + units*unitFeeCent
+	extra := minutes - plan.BaseDurationMinute
+	units := (extra + plan.UnitDurationMinute - 1) / plan.UnitDurationMinute
+	fee := baseFee + units*plan.UnitFeeCent
 	if fee > capCent {
 		fee = capCent
 	}
 	return fee
 }
 
-// Create 开锁骑行后创建订单；通过 gRPC 向 bike-service 校验车辆可用性与运营区
+// validateUnlock 开锁前置校验：车辆状态、运营区与押金（弱依赖未配置时降级跳过）
+func (uc *OrderUseCase) validateUnlock(ctx context.Context, userID int64, bikeNo string, lat, lng float64) error {
+	if uc.bike != nil {
+		info, err := uc.bike.GetBike(ctx, bikeNo)
+		if err != nil {
+			return errors.BadRequest("bike %s unavailable: %v", bikeNo, err)
+		}
+		if info.Status != 0 {
+			return errors.BadRequest("bike %s is not idle (status=%d)", bikeNo, info.Status)
+		}
+		check, err := uc.bike.ValidateLocation(ctx, lat, lng)
+		if err != nil {
+			return errors.Internal("validate location: %v", err)
+		}
+		if !check.InArea {
+			return errors.OutOfFence("当前位置不在运营区内，无法开锁")
+		}
+	}
+	if uc.payment != nil {
+		held, err := uc.payment.QueryDeposit(ctx, userID)
+		if err != nil {
+			return errors.Internal("query deposit: %v", err)
+		}
+		if !held {
+			return errors.DepositRequired("")
+		}
+	}
+	return nil
+}
+
+// lockBikeForOrder 原子抢占车辆（WHERE status=0→1），并发开锁仅有一方成功
+func (uc *OrderUseCase) lockBikeForOrder(ctx context.Context, bikeNo string) error {
+	if uc.bike == nil {
+		return nil
+	}
+	locked, err := uc.bike.TryLockBike(ctx, bikeNo, 0, 1)
+	if err != nil {
+		return errors.BikeUnavailable("lock bike %s: %v", bikeNo, err)
+	}
+	if !locked {
+		return errors.BikeUnavailable("bike %s has been locked by another request", bikeNo)
+	}
+	return nil
+}
+
+// Create 开锁骑行后创建订单；先原子锁车再落单，落单失败回滚车辆状态
 func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string, lat, lng float64) (*Order, error) {
 	if userID <= 0 || bikeNo == "" {
 		return nil, errors.BadRequest("user_id and bike_no are required")
 	}
-	// 跨服务校验车辆（未配置 bike-service 时跳过，便于单服务联调）
-	if uc.bike != nil {
-		info, err := uc.bike.GetBike(ctx, bikeNo)
-		if err != nil {
-			return nil, errors.BadRequest("bike %s unavailable: %v", bikeNo, err)
-		}
-		if info.Status != 0 { // 0=可骑行，其余状态拒绝开单
-			return nil, errors.BadRequest("bike %s is not idle (status=%d)", bikeNo, info.Status)
-		}
-		// 开锁位置必须在运营区内
-		check, err := uc.bike.ValidateLocation(ctx, lat, lng)
-		if err != nil {
-			return nil, errors.Internal("validate location: %v", err)
-		}
-		if !check.InArea {
-			return nil, errors.OutOfFence("当前位置不在运营区内，无法开锁")
-		}
+	if err := uc.validateUnlock(ctx, userID, bikeNo, lat, lng); err != nil {
+		return nil, err
 	}
-	// 押金强校验：未缴押金（或 payment-service 不可用）拒绝开锁，防资损；
-	// payment 客户端未配置（clients.payment_addr 为空）视为未启用押金能力，跳过校验便于单服务联调
-	if uc.payment != nil {
-		held, err := uc.payment.QueryDeposit(ctx, userID)
-		if err != nil {
-			return nil, errors.Internal("query deposit: %v", err)
-		}
-		if !held {
-			return nil, errors.DepositRequired("")
-		}
+	if err := uc.lockBikeForOrder(ctx, bikeNo); err != nil {
+		return nil, err
 	}
 	o := &Order{
 		ID:             idgen.Next(),
@@ -305,13 +402,12 @@ func (uc *OrderUseCase) Create(ctx context.Context, userID int64, bikeNo string,
 		StartTime:      time.Now(),
 	}
 	if err := uc.repo.Save(ctx, o); err != nil {
-		return nil, errors.Internal("save order: %v", err)
-	}
-	// 通知 bike-service 进入骑行中状态
-	if uc.bike != nil {
-		if err := uc.bike.SetBikeStatus(ctx, bikeNo, 1); err != nil {
-			uc.log.WithContext(ctx).Warnf("grpc set bike %s riding: %v", bikeNo, err)
+		if uc.bike != nil {
+			if rbErr := uc.bike.SetBikeStatus(ctx, bikeNo, 0); rbErr != nil {
+				uc.log.WithContext(ctx).Errorf("rollback bike %s status after order save failure: %v", bikeNo, rbErr)
+			}
 		}
+		return nil, errors.Internal("save order: %v", err)
 	}
 	uc.log.WithContext(ctx).Infof("order created, id=%d user=%d bike=%s", o.ID, userID, bikeNo)
 	return o, nil
@@ -401,8 +497,16 @@ func (uc *OrderUseCase) Finish(ctx context.Context, id int64, userID int64, lat,
 				payID, o.ID, o.FeeCent, o.DiscountCent, o.PayAmount())
 		}
 	}
-	if err := uc.repo.Update(ctx, o); err != nil {
+	updated, err := uc.repo.UpdateWithStatusCheck(ctx, o, OrderStatusRiding)
+	if err != nil {
 		return nil, errors.Internal("finish order: %v", err)
+	}
+	if !updated {
+		// CAS 失败说明并发请求已结算：关闭本次预建支付单，避免残留待支付单
+		if o.PaymentID > 0 {
+			uc.closeStalePayment(ctx, o.ID, o.PaymentID, fmt.Sprintf("order %d settled concurrently", o.ID))
+		}
+		return nil, errors.OrderStateInvalid("order %d already settled", id)
 	}
 	// 跨服务收尾：通知 bike-service 车辆恢复可骑行（坐标回写还车点位置），弱依赖失败仅记日志
 	if uc.bike != nil {
@@ -427,8 +531,16 @@ func (uc *OrderUseCase) ConfirmPaid(ctx context.Context, orderID, paymentID int6
 	}
 	o.PayStatus = OrderPayStatusPaid
 	o.PaymentID = paymentID
-	if err := uc.repo.Update(ctx, o); err != nil {
+	updated, err := uc.repo.UpdateWithPayStatusCheck(ctx, o, OrderPayStatusUnpaid)
+	if err != nil {
 		return nil, errors.Internal("confirm order paid: %v", err)
+	}
+	if !updated {
+		// 并发回调已置已支付：幂等返回最新状态
+		if cur, qerr := uc.repo.FindByID(ctx, orderID); qerr == nil && cur.PayStatus == OrderPayStatusPaid {
+			return cur, nil
+		}
+		return nil, errors.OrderStateInvalid("order %d pay state changed", orderID)
 	}
 	uc.log.WithContext(ctx).Infof("order %d marked paid, payment_id=%d", orderID, paymentID)
 	// 订单正常结算（车费支付成功）→ 自动退还押金（弱依赖：失败仅记日志，押金保留待补偿）
@@ -473,8 +585,19 @@ func (uc *OrderUseCase) ApplyRideCard(ctx context.Context, orderID, userID int64
 	if uc.activity == nil {
 		return nil, errors.Internal("activity service unavailable")
 	}
-	feeFree := CalculateFee(o.StartTime, RideCardFreeMinutes)
-	benefit, err := uc.activity.ApplyRideCardBenefit(ctx, o.UserID, o.ID, o.DurationMinutes, o.FeeCent, feeFree)
+	// 结算权益计算参数：当前订单档位计费参数（activity 按卡 free_minutes 自行算免费节点费用）
+	plan := CurrentFeePlan()
+	baseFee, capCent := plan.WeekdayBaseFeeCent, plan.WeekdayCapCent
+	if IsHolidayRate(o.StartTime) {
+		baseFee, capCent = plan.HolidayBaseFeeCent, plan.HolidayCapCent
+	}
+	benefit, err := uc.activity.ApplyRideCardBenefit(ctx, o.UserID, o.ID, o.DurationMinutes, o.FeeCent, &RideFeeParams{
+		BaseFeeCent:        baseFee,
+		CapCent:            capCent,
+		BaseDurationMinute: plan.BaseDurationMinute,
+		UnitDurationMinute: plan.UnitDurationMinute,
+		UnitFeeCent:        plan.UnitFeeCent,
+	})
 	if err != nil {
 		return nil, errors.Internal("apply ride card benefit: %v", err)
 	}

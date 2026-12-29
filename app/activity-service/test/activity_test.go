@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	v1 "qingju-bike/api/activity/v1"
 	"qingju-bike/app/activity-service/internal/biz"
+	"qingju-bike/app/activity-service/internal/service"
+	"qingju-bike/pkg/auth"
 )
 
 type errNotFound struct{}
@@ -193,5 +196,26 @@ func TestUseCouponAmountExceedsOrderAmount(t *testing.T) {
 	}
 	if _, _, err := uc.UseCoupon(ctx, eqUcn.ID, 1, 150); err != nil {
 		t.Fatalf("coupon amount equal to order amount should pass: %v", err)
+	}
+}
+
+// 服务层 CreateCoupon 仅 admin 可调用（防任意用户无限发券）
+func TestCreateCouponAdminOnlyAtService(t *testing.T) {
+	repo := &memoryActivityRepo{coupons: map[int64]*biz.Coupon{}, userCoupons: map[int64]*biz.UserCoupon{}}
+	svc := service.NewActivityService(biz.NewActivityUseCase(repo, newTestLogger()), nil)
+	ctx := context.Background()
+	req := &v1.CreateCouponRequest{Title: "运营券", AmountCent: 500, ThresholdCent: 300, ValidDays: 30, Stock: 10}
+
+	// 普通用户 → 拒绝
+	if _, err := svc.CreateCoupon(auth.WithTestUser(ctx, 1, auth.RoleUser), req); err == nil {
+		t.Fatal("non-admin create coupon should be denied")
+	}
+	// admin → 放行
+	c, err := svc.CreateCoupon(auth.WithTestUser(ctx, 1, auth.RoleAdmin), req)
+	if err != nil {
+		t.Fatalf("admin create coupon should pass: %v", err)
+	}
+	if c.Title != "运营券" {
+		t.Fatalf("coupon title = %q, want 运营券", c.Title)
 	}
 }

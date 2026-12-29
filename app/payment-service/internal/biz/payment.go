@@ -29,12 +29,33 @@ const (
 	BizTypeDeposit  = "deposit"   // 押金支付：无回调，押金在用户侧长期持有，订单结算后经 ReleaseDeposit 退还
 )
 
+// DepositAmountCent 押金固定金额（分），与小程序 DEPOSIT_AMOUNT_CENT 保持一致；
+// HTTP 建单路径校验该金额，防客户端伪造 1 分押金获得骑行资格。
+const DepositAmountCent = 9900
+
 // normalizeBizType 业务类型规范化（空串兼容旧调用方）
 func normalizeBizType(t string) string {
 	if t == "" {
 		return BizTypeOrder
 	}
 	return t
+}
+
+// 退款流水状态
+const (
+	RefundStatusProcessing int32 = 0 // 处理中（已落流水、渠道执行前）
+	RefundStatusSuccess    int32 = 1 // 成功（mock 渠道即时成功）
+	RefundStatusFailed     int32 = 2 // 失败（CAS 竞争失败或渠道拒绝）
+)
+
+// Refund 退款流水实体
+type Refund struct {
+	ID         int64
+	PaymentID  int64
+	AmountCent int64
+	Status     int32
+	Reason     string
+	CreatedAt  time.Time
 }
 
 // Payment 支付单领域实体
@@ -47,6 +68,8 @@ type Payment struct {
 	Status        int32
 	TransactionID string
 	BizType       string // order / ride_card
+	RefundedCent  int64  // 累计已退款（分，0=未退款）
+	CallbackConfirmed bool // 支付成功回调已被业务方确认（补偿扫描跳过）
 	CreatedAt     time.Time
 	PaidAt        time.Time
 }
@@ -56,6 +79,21 @@ type PaymentRepo interface {
 	Save(ctx context.Context, p *Payment) error
 	FindByID(ctx context.Context, id int64) (*Payment, error)
 	Update(ctx context.Context, p *Payment) error
+	// UpdateWithStatusCheck 带状态前置条件的乐观更新：仅当库中当前 status == fromStatus 时写入；
+	// 返回 updated=false 表示状态已被并发修改（本次未写入），用于消除读-改-写竞态
+	UpdateWithStatusCheck(ctx context.Context, p *Payment, fromStatus int32) (updated bool, err error)
+	// ApplyRefund 原子退款：仅当支付单已成功且累计退款不超额时累加 refunded_cent（退满置已退款）；
+	// applied=false 表示并发竞争失败（超额或状态已变）
+	ApplyRefund(ctx context.Context, paymentID, refundCent int64) (applied bool, err error)
+	// SaveRefund 落退款流水；UpdateRefundStatus 流转流水状态（处理中→成功/失败）
+	SaveRefund(ctx context.Context, rf *Refund) error
+	UpdateRefundStatus(ctx context.Context, refundID int64, status int32) error
+	// ListRefunds 支付单退款流水明细
+	ListRefunds(ctx context.Context, paymentID int64) ([]*Refund, error)
+	// ListStalePaid 已成功但回调未确认的支付单（补偿扫描；押金无回调不在列）
+	ListStalePaid(ctx context.Context, cutoff time.Time, limit int) ([]*Payment, error)
+	// MarkCallbackConfirmed 标记支付成功回调已被业务方确认（补偿扫描不再重发）
+	MarkCallbackConfirmed(ctx context.Context, paymentID int64) error
 	// FindLatestDeposit 查询用户最新一笔已成功的押金支付单（biz_type=deposit 且 status=成功）；
 	// 无记录返回 gorm.ErrRecordNotFound
 	FindLatestDeposit(ctx context.Context, userID int64) (*Payment, error)
@@ -117,7 +155,9 @@ func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, cha
 		BizType:    normalizeBizType(bizType),
 	}
 	if err := uc.repo.Save(ctx, p); err != nil {
-		return nil, "", errors.Internal("save payment: %v", err)
+		// 内部错误细节（含 SQL 信息）只进日志，不透给客户端
+		uc.log.WithContext(ctx).Errorf("save payment: %v", err)
+		return nil, "", errors.Internal("payment operation failed, try later")
 	}
 	uc.log.WithContext(ctx).Infof("payment created(pending), id=%d order=%d amount=%d channel=%s", p.ID, orderID, amountCent, channel)
 	return p, fmt.Sprintf("mock://pay/%d", p.ID), nil
@@ -143,19 +183,33 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 	p.Status = PayStatusSuccess
 	p.TransactionID = fmt.Sprintf("MOCK%d", p.ID)
 	p.PaidAt = time.Now()
-	if err := uc.repo.Update(ctx, p); err != nil {
-		return nil, errors.Internal("confirm mock payment: %v", err)
+	// CAS：仅当仍是待支付时写入，避免与退款/关闭并发时覆盖状态
+	updated, err := uc.repo.UpdateWithStatusCheck(ctx, p, PayStatusPending)
+	if err != nil {
+		uc.log.WithContext(ctx).Errorf("confirm mock payment %d: %v", id, err)
+		return nil, errors.Internal("payment operation failed, try later")
 	}
-	// 按业务类型路由支付成功回调（弱依赖：失败仅记日志，业务侧可经查询对账补偿）
+	if !updated {
+		// 状态已被并发请求修改：复查后幂等返回或拒绝
+		if cur, qerr := uc.repo.FindByID(ctx, id); qerr == nil && cur.Status == PayStatusSuccess {
+			uc.log.WithContext(ctx).Infof("payment %d confirmed by concurrent request, mock confirm idempotent", id)
+			return cur, nil
+		}
+		return nil, errors.PaymentFailed("payment %d state changed by concurrent operation", id)
+	}
+	// 按业务类型路由支付成功回调（弱依赖：失败仅记日志，回调补偿服务会周期性重发）
+	// 回调成功（或无回调目标）即标记 callback_confirmed，补偿扫描跳过已确认单
 	switch p.BizType {
 	case BizTypeDeposit:
 		// 押金支付无业务回调：押金状态由支付单本身表达，订单结算后经 ReleaseDeposit 退还
+		uc.markCallbackConfirmed(ctx, p.ID)
 	case BizTypeRideCard:
 		if uc.activity != nil {
 			if err := uc.activity.ConfirmCardPaid(ctx, p.OrderID, p.ID); err != nil {
 				uc.log.WithContext(ctx).Errorf("grpc confirm card order %d paid (payment %d): %v", p.OrderID, p.ID, err)
 			} else {
 				uc.log.WithContext(ctx).Infof("card order %d confirmed paid via payment %d", p.OrderID, p.ID)
+				uc.markCallbackConfirmed(ctx, p.ID)
 			}
 		} else {
 			uc.log.WithContext(ctx).Errorf("activity client not configured, card order %d (payment %d) paid but not activated", p.OrderID, p.ID)
@@ -166,11 +220,22 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 				uc.log.WithContext(ctx).Errorf("grpc confirm order %d paid (payment %d): %v", p.OrderID, p.ID, err)
 			} else {
 				uc.log.WithContext(ctx).Infof("order %d confirmed paid via payment %d", p.OrderID, p.ID)
+				uc.markCallbackConfirmed(ctx, p.ID)
 			}
+		} else {
+			// 回调目标未配置：无补偿语义，直接标记避免补偿扫描空转
+			uc.markCallbackConfirmed(ctx, p.ID)
 		}
 	}
 	uc.log.WithContext(ctx).Infof("payment %d paid via mock confirm, amount=%d", p.ID, p.AmountCent)
 	return p, nil
+}
+
+// markCallbackConfirmed 标记回调已确认（失败仅记日志，补偿扫描下一轮重试标记）
+func (uc *PaymentUseCase) markCallbackConfirmed(ctx context.Context, paymentID int64) {
+	if err := uc.repo.MarkCallbackConfirmed(ctx, paymentID); err != nil {
+		uc.log.WithContext(ctx).Warnf("mark callback confirmed for payment %d: %v", paymentID, err)
+	}
 }
 
 // Query 查询支付单
@@ -182,23 +247,67 @@ func (uc *PaymentUseCase) Query(ctx context.Context, id int64) (*Payment, error)
 	return p, nil
 }
 
-// Refund 发起退款（骨架阶段直接置为已退款）
+// ListRefunds 查询支付单退款流水（含部分退款明细）
+func (uc *PaymentUseCase) ListRefunds(ctx context.Context, paymentID int64) ([]*Refund, error) {
+	return uc.repo.ListRefunds(ctx, paymentID)
+}
+
+// Refund 发起退款：支持部分退款（流水可追溯），累计退满置支付单为已退款。
+// 幂等防护：ApplyRefund 原子扣减防并发超退；流水先落「处理中」，CAS/渠道结果回写成功或失败。
 func (uc *PaymentUseCase) Refund(ctx context.Context, id int64, refundAmountCent int64, reason string) (*Payment, error) {
+	if refundAmountCent <= 0 {
+		return nil, errors.BadRequest("refund amount must be positive")
+	}
 	p, err := uc.repo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.PaymentFailed("payment %d not found", id)
 	}
-	if p.Status != PayStatusSuccess {
+	if p.Status != PayStatusSuccess && p.Status != PayStatusRefunded {
 		return nil, errors.PaymentFailed("payment %d not paid, cannot refund", id)
 	}
-	if refundAmountCent > p.AmountCent {
-		return nil, errors.PaymentFailed("refund amount exceeds paid amount")
+	if p.Status == PayStatusRefunded {
+		return nil, errors.PaymentFailed("payment %d fully refunded", id)
 	}
-	p.Status = PayStatusRefunded
-	if err := uc.repo.Update(ctx, p); err != nil {
-		return nil, errors.Internal("refund payment: %v", err)
+	if refundAmountCent > p.AmountCent-p.RefundedCent {
+		return nil, errors.PaymentFailed("refund exceeds refundable amount (refunded=%d)", p.RefundedCent)
 	}
-	uc.log.WithContext(ctx).Infof("payment refunded, id=%d amount=%d reason=%s", p.ID, refundAmountCent, reason)
+	// 先落流水（处理中），保证退款意图可追溯；后续按执行结果回写状态
+	r := &Refund{
+		ID:         idgen.Next(),
+		PaymentID:  id,
+		AmountCent: refundAmountCent,
+		Status:     RefundStatusProcessing,
+		Reason:     reason,
+	}
+	if err := uc.repo.SaveRefund(ctx, r); err != nil {
+		uc.log.WithContext(ctx).Errorf("save refund record for payment %d: %v", id, err)
+		return nil, errors.Internal("payment operation failed, try later")
+	}
+	// 原子扣减：单条 UPDATE 完成累计校验 + 退满置已退款，并发部分退款不会超退
+	applied, err := uc.repo.ApplyRefund(ctx, id, refundAmountCent)
+	if err != nil {
+		uc.log.WithContext(ctx).Errorf("apply refund for payment %d: %v", id, err)
+		_ = uc.repo.UpdateRefundStatus(ctx, r.ID, RefundStatusFailed)
+		return nil, errors.Internal("payment operation failed, try later")
+	}
+	if !applied {
+		// 并发竞争失败（已被并发退款占满）：流水记失败，可追溯
+		_ = uc.repo.UpdateRefundStatus(ctx, r.ID, RefundStatusFailed)
+		return nil, errors.PaymentFailed("payment %d refundable amount exhausted by concurrent operation", id)
+	}
+	if err := uc.repo.UpdateRefundStatus(ctx, r.ID, RefundStatusSuccess); err != nil {
+		// 扣减已生效、流水状态回写失败：记录日志，退款金额以 payments.refunded_cent 为准
+		uc.log.WithContext(ctx).Errorf("mark refund %d success for payment %d: %v", r.ID, id, err)
+	}
+	uc.log.WithContext(ctx).Infof("payment refunded, id=%d amount=%d refunded_total=%d reason=%s", p.ID, refundAmountCent, p.RefundedCent+refundAmountCent, reason)
+	// 重新读取返回最新累计
+	if cur, qerr := uc.repo.FindByID(ctx, id); qerr == nil {
+		return cur, nil
+	}
+	p.RefundedCent += refundAmountCent
+	if p.RefundedCent >= p.AmountCent {
+		p.Status = PayStatusRefunded
+	}
 	return p, nil
 }
 
@@ -219,8 +328,19 @@ func (uc *PaymentUseCase) Close(ctx context.Context, id int64, reason string) (*
 		return nil, errors.PaymentFailed("payment %d in state %d, cannot close", p.ID, p.Status)
 	}
 	p.Status = PayStatusClosed
-	if err := uc.repo.Update(ctx, p); err != nil {
-		return nil, errors.Internal("close payment: %v", err)
+	// CAS：仅当仍是待支付时写入，避免并发关闭/支付成功互踩
+	updated, err := uc.repo.UpdateWithStatusCheck(ctx, p, PayStatusPending)
+	if err != nil {
+		uc.log.WithContext(ctx).Errorf("close payment %d: %v", id, err)
+		return nil, errors.Internal("payment operation failed, try later")
+	}
+	if !updated {
+		// 状态已被并发修改：复查后幂等返回或拒绝
+		if cur, qerr := uc.repo.FindByID(ctx, id); qerr == nil && cur.Status == PayStatusClosed {
+			uc.log.WithContext(ctx).Infof("payment %d closed by concurrent request, close idempotent", id)
+			return cur, nil
+		}
+		return nil, errors.PaymentFailed("payment %d state changed by concurrent operation", id)
 	}
 	uc.log.WithContext(ctx).Infof("payment %d closed, amount=%d reason=%s", p.ID, p.AmountCent, reason)
 	return p, nil
@@ -240,7 +360,8 @@ func (uc *PaymentUseCase) QueryDeposit(ctx context.Context, userID int64) (*Paym
 		if stderrors.Is(err, ErrDepositNotFound) {
 			return nil, nil
 		}
-		return nil, errors.Internal("find deposit: %v", err)
+		uc.log.WithContext(ctx).Errorf("find deposit for user %d: %v", userID, err)
+		return nil, errors.Internal("payment operation failed, try later")
 	}
 	return p, nil
 }
