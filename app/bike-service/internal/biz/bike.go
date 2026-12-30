@@ -3,6 +3,7 @@ package biz
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -48,6 +49,7 @@ type BikeRepo interface {
 	// 返回 locked=false 及当前状态，用于并发开锁抢占。
 	TryLockStatus(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error)
 	List(ctx context.Context, offset, limit int) ([]*Bike, int64, error)
+	ListByStatus(ctx context.Context, status int32) ([]*Bike, error)
 	GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error
 	GeoRemove(ctx context.Context, bikeNo string) error
 	GeoNearby(ctx context.Context, lat, lng, radiusKm float64, limit int) ([]NearbyBike, error)
@@ -140,6 +142,48 @@ func (uc *BikeUseCase) allowLockRidingStart(ctx context.Context, bikeNo string) 
 		return false
 	}
 	return active
+}
+
+// RepairStuckRiding 启动自愈：把「骑行中但 order-service 确认无进行中订单」的脏状态车辆复位为空闲。
+// 触发场景：还车回写中断、服务进程被杀等导致 bikes.status 卡在 1，扫码报「车辆当前不可骑」。
+// fail-safe：order 客户端未配置直接跳过；单辆车查询/复位失败仅记日志，不影响其余车辆。
+// 返回首个错误供启动重试（order-service 可能晚于本服务就绪），全部校验通过返回 nil。
+func (uc *BikeUseCase) RepairStuckRiding(ctx context.Context) error {
+	if uc.order == nil {
+		uc.log.WithContext(ctx).Warnf("repair stuck riding skipped: order client not configured")
+		return nil
+	}
+	stuck, err := uc.repo.ListByStatus(ctx, StatusRiding)
+	if err != nil {
+		return fmt.Errorf("list riding bikes: %w", err)
+	}
+	var firstErr error
+	for _, b := range stuck {
+		active, err := uc.order.HasActiveOrder(ctx, b.BikeNo)
+		if err != nil {
+			uc.log.WithContext(ctx).Warnf("repair check active order bike %s: %v", b.BikeNo, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if active {
+			continue
+		}
+		// 复位走 CAS（仅 status=1 时写 0）：即使校验后有并发变更也不会误伤
+		ok, _, err := uc.repo.TryLockStatus(ctx, b.BikeNo, StatusRiding, StatusIdle)
+		if err != nil {
+			uc.log.WithContext(ctx).Warnf("repair reset bike %s: %v", b.BikeNo, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if ok {
+			uc.log.WithContext(ctx).Infof("repair stuck bike %s: riding -> idle", b.BikeNo)
+		}
+	}
+	return firstErr
 }
 
 // Nearby 查询附近车辆

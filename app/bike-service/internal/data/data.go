@@ -190,6 +190,22 @@ func (r *bikeRepository) List(ctx context.Context, offset, limit int) ([]*biz.Bi
 	return out, total, nil
 }
 
+// ListByStatus 按状态列出车辆（启动自愈扫描骑行中脏状态用）
+func (r *bikeRepository) ListByStatus(ctx context.Context, status int32) ([]*biz.Bike, error) {
+	var pos []BikePO
+	if err := r.data.db.WithContext(ctx).
+		Where("status = ?", status).
+		Order("bike_no ASC").
+		Find(&pos).Error; err != nil {
+		return nil, err
+	}
+	out := make([]*biz.Bike, 0, len(pos))
+	for i := range pos {
+		out = append(out, toBike(&pos[i]))
+	}
+	return out, nil
+}
+
 func (r *bikeRepository) GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error {
 	if r.data.redis == nil {
 		return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
@@ -91,6 +92,19 @@ func main() {
 	if orderClient != nil {
 		useCase.AttachOrderClient(orderClient)
 	}
+
+	// 启动自愈：复位「骑行中但无进行中订单」的脏状态车辆；异步+有限重试（order-service 可能晚于本服务就绪）
+	go func() {
+		repairLog := log.NewHelper(log.With(logger, "module", "startup-repair"))
+		for attempt := 1; attempt <= 5; attempt++ {
+			if err := useCase.RepairStuckRiding(ctx); err == nil {
+				return
+			} else {
+				repairLog.Warnf("repair stuck riding attempt %d failed: %v", attempt, err)
+			}
+			time.Sleep(3 * time.Second)
+		}
+	}()
 
 	svc := service.NewBikeService(useCase, opUseCase)
 
