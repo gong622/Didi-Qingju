@@ -42,7 +42,8 @@ func TestUpdateWorkOrderAdminOnlyAtService(t *testing.T) {
 	}
 }
 
-func TestClosedRepairWorkOrderRestoresBike(t *testing.T) {	repo := &memoryWorkOrderRepo{orders: map[int64]*biz.WorkOrder{}}
+func TestClosedRepairWorkOrderRestoresBike(t *testing.T) {
+	repo := &memoryWorkOrderRepo{orders: map[int64]*biz.WorkOrder{}}
 	bike := &fakeBikeStatusClient{}
 	uc := biz.NewWorkOrderUseCase(repo, bike, newTestLogger())
 	ctx := context.Background()

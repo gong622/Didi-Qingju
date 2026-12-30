@@ -7,8 +7,8 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/order/v1"
 	"qingju-bike/app/order-service/internal/biz"
-	"qingju-bike/pkg/errors"
 	pkgauth "qingju-bike/pkg/auth"
+	"qingju-bike/pkg/errors"
 )
 
 // OrderService 订单服务实现
@@ -149,9 +149,9 @@ func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrder
 // toConfigPB 运营配置转 PB
 func toConfigPB(cfg *biz.OperationSettings) *v1.OrderConfig {
 	return &v1.OrderConfig{
-		HolidayDates:      cfg.HolidayDates,
+		HolidayDates:       cfg.HolidayDates,
 		ForceReturnFeeCent: cfg.ForceReturnFeeCent,
-		FeePlan:           toFeePlanPB(cfg.FeePlan),
+		FeePlan:            toFeePlanPB(cfg.FeePlan),
 	}
 }
 

@@ -12,9 +12,9 @@ import (
 
 	"qingju-bike/app/ai-service/internal/biz"
 	"qingju-bike/app/ai-service/internal/conf"
+	pkgmysql "qingju-bike/pkg/database/mysql"
 	pkgerrors "qingju-bike/pkg/errors"
 	pkgidgen "qingju-bike/pkg/idgen"
-	pkgmysql "qingju-bike/pkg/database/mysql"
 )
 
 // ConversationPO 会话表（表 conversations）

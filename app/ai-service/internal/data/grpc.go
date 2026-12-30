@@ -10,10 +10,10 @@ import (
 	"google.golang.org/grpc"
 
 	activityv1 "qingju-bike/api/activity/v1"
-	common "qingju-bike/api/common/v1"
 	bikev1 "qingju-bike/api/bike/v1"
-	orderv1 "qingju-bike/api/order/v1"
+	common "qingju-bike/api/common/v1"
 	operationv1 "qingju-bike/api/operation/v1"
+	orderv1 "qingju-bike/api/order/v1"
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/ai-service/internal/biz"
 	"qingju-bike/pkg/grpcx"

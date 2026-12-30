@@ -60,18 +60,18 @@ type Refund struct {
 
 // Payment 支付单领域实体
 type Payment struct {
-	ID            int64
-	OrderID       int64
-	UserID        int64
-	Channel       string // wechat / alipay / mock
-	AmountCent    int64
-	Status        int32
-	TransactionID string
-	BizType       string // order / ride_card
-	RefundedCent  int64  // 累计已退款（分，0=未退款）
-	CallbackConfirmed bool // 支付成功回调已被业务方确认（补偿扫描跳过）
-	CreatedAt     time.Time
-	PaidAt        time.Time
+	ID                int64
+	OrderID           int64
+	UserID            int64
+	Channel           string // wechat / alipay / mock
+	AmountCent        int64
+	Status            int32
+	TransactionID     string
+	BizType           string // order / ride_card
+	RefundedCent      int64  // 累计已退款（分，0=未退款）
+	CallbackConfirmed bool   // 支付成功回调已被业务方确认（补偿扫描跳过）
+	CreatedAt         time.Time
+	PaidAt            time.Time
 }
 
 // PaymentRepo 数据访问接口

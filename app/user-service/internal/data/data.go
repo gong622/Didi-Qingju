@@ -20,14 +20,14 @@ import (
 
 // UserPO 用户表模型（表 users）
 type UserPO struct {
-	ID           int64  `gorm:"primaryKey"`
-	Phone        string `gorm:"uniqueIndex;size:16"`
-	PasswordHash string `gorm:"size:64"`
-	Salt         string `gorm:"size:32"`
-	Nickname     string `gorm:"size:64"`
-	Avatar       string `gorm:"size:256"`
-	OpenID       *string `gorm:"uniqueIndex;size:64"` // 微信 openid；非微信用户为 NULL（空串会撞唯一索引）
-	Role         string `gorm:"size:16;default:user"` // user 普通用户 / admin 管理员
+	ID           int64   `gorm:"primaryKey"`
+	Phone        string  `gorm:"uniqueIndex;size:16"`
+	PasswordHash string  `gorm:"size:64"`
+	Salt         string  `gorm:"size:32"`
+	Nickname     string  `gorm:"size:64"`
+	Avatar       string  `gorm:"size:256"`
+	OpenID       *string `gorm:"uniqueIndex;size:64"`  // 微信 openid；非微信用户为 NULL（空串会撞唯一索引）
+	Role         string  `gorm:"size:16;default:user"` // user 普通用户 / admin 管理员
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }

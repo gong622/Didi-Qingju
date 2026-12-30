@@ -17,19 +17,19 @@ import (
 
 // PaymentPO 支付单表模型（表 payments）
 type PaymentPO struct {
-	ID            int64  `gorm:"primaryKey"`
-	OrderID       int64  `gorm:"index"`
-	UserID        int64  `gorm:"index;index:idx_payments_user_biz_status,priority:1"` // 押金在存查询（FindLatestDeposit）高频路径
-	Channel       string `gorm:"size:16"`
-	AmountCent    int64
-	Status        int32  `gorm:"index:idx_payments_user_biz_status,priority:3"`
-	TransactionID string `gorm:"size:64"`
-	BizType       string `gorm:"size:16;default:order;index:idx_payments_user_biz_status,priority:2"` // order=骑行订单 ride_card=购卡
-	RefundedCent     int64     // 累计已退款金额（分，0=未退款；退款经 ApplyRefund 原子累加）
-	CallbackConfirmed bool     // 支付成功回调已被业务方确认（补偿扫描跳过已确认单）
-	CreatedAt        time.Time
-	PaidAt           *time.Time // 支付完成时间；未支付为 NULL（避免零值 time.Time 写库报错）
-	UpdatedAt        time.Time
+	ID                int64  `gorm:"primaryKey"`
+	OrderID           int64  `gorm:"index"`
+	UserID            int64  `gorm:"index;index:idx_payments_user_biz_status,priority:1"` // 押金在存查询（FindLatestDeposit）高频路径
+	Channel           string `gorm:"size:16"`
+	AmountCent        int64
+	Status            int32  `gorm:"index:idx_payments_user_biz_status,priority:3"`
+	TransactionID     string `gorm:"size:64"`
+	BizType           string `gorm:"size:16;default:order;index:idx_payments_user_biz_status,priority:2"` // order=骑行订单 ride_card=购卡
+	RefundedCent      int64  // 累计已退款金额（分，0=未退款；退款经 ApplyRefund 原子累加）
+	CallbackConfirmed bool   // 支付成功回调已被业务方确认（补偿扫描跳过已确认单）
+	CreatedAt         time.Time
+	PaidAt            *time.Time // 支付完成时间；未支付为 NULL（避免零值 time.Time 写库报错）
+	UpdatedAt         time.Time
 }
 
 func (PaymentPO) TableName() string { return "payments" }
@@ -39,7 +39,7 @@ type PaymentRefundPO struct {
 	ID         int64 `gorm:"primaryKey"`
 	PaymentID  int64 `gorm:"index"`
 	AmountCent int64
-	Status     int32 `gorm:"index"` // 0=处理中 1=成功 2=失败
+	Status     int32  `gorm:"index"` // 0=处理中 1=成功 2=失败
 	Reason     string `gorm:"size:255"`
 	CreatedAt  time.Time
 }

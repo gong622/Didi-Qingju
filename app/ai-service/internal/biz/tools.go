@@ -23,47 +23,47 @@ func (uc *AssistantUseCase) buildTools() []toolDef {
 		{
 			Name: "get_my_orders", Description: "查询当前用户的骑行订单列表，可按状态过滤",
 			Parameters: schema(`{"type":"object","properties":{"status":{"type":"integer","enum":[0,1,2],"description":"0=骑行中 1=已完成 2=已取消，不传=全部"},"limit":{"type":"integer","description":"返回条数上限，默认 10"}}}`),
-			Execute: uc.toolGetMyOrders,
+			Execute:    uc.toolGetMyOrders,
 		},
 		{
 			Name: "get_order_detail", Description: "按订单 ID 查询订单详情（仅本人订单）",
 			Parameters: schema(`{"type":"object","properties":{"order_id":{"type":"integer","description":"订单 ID"}},"required":["order_id"]}`),
-			Execute: uc.toolGetOrderDetail,
+			Execute:    uc.toolGetOrderDetail,
 		},
 		{
 			Name: "query_payment", Description: "按支付单 ID 查询支付状态（仅本人支付单）",
 			Parameters: schema(`{"type":"object","properties":{"payment_id":{"type":"integer","description":"支付单 ID"}},"required":["payment_id"]}`),
-			Execute: uc.toolQueryPayment,
+			Execute:    uc.toolQueryPayment,
 		},
 		{
 			Name: "get_nearby_bikes", Description: "按经纬度查询附近可用车辆",
 			Parameters: schema(`{"type":"object","properties":{"latitude":{"type":"number","description":"纬度"},"longitude":{"type":"number","description":"经度"},"radius_km":{"type":"number","description":"搜索半径（公里），默认 2"},"limit":{"type":"integer","description":"返回条数上限，默认 10"}},"required":["latitude","longitude"]}`),
-			Execute: uc.toolNearbyBikes,
+			Execute:    uc.toolNearbyBikes,
 		},
 		{
 			Name: "list_park_points", Description: "查询全部还车点（P 点）列表",
 			Parameters: schema(`{"type":"object","properties":{}}`),
-			Execute: uc.toolParkPoints,
+			Execute:    uc.toolParkPoints,
 		},
 		{
 			Name: "get_my_coupons", Description: "查询当前用户持有的优惠券（含模板标题、抵扣金额与门槛）",
 			Parameters: schema(`{"type":"object","properties":{}}`),
-			Execute: uc.toolMyCoupons,
+			Execute:    uc.toolMyCoupons,
 		},
 		{
 			Name: "list_ride_cards", Description: "查询在售骑行卡套餐列表",
 			Parameters: schema(`{"type":"object","properties":{}}`),
-			Execute: uc.toolRideCards,
+			Execute:    uc.toolRideCards,
 		},
 		{
 			Name: "get_order_config", Description: "查询计费运营配置（节假日、强制还车挪车费）",
 			Parameters: schema(`{"type":"object","properties":{}}`),
-			Execute: uc.toolOrderConfig,
+			Execute:    uc.toolOrderConfig,
 		},
 		{
 			Name: "create_work_order", Description: "为车辆提交故障检修工单（提交前须先向用户确认车辆编号与故障描述）",
 			Parameters: schema(`{"type":"object","properties":{"bike_no":{"type":"string","description":"车辆编号，如 QJ0001"},"description":{"type":"string","description":"故障描述"}},"required":["bike_no","description"]}`),
-			Execute: uc.toolCreateWorkOrder,
+			Execute:    uc.toolCreateWorkOrder,
 		},
 	}
 }
@@ -292,7 +292,9 @@ func marshalJSON(v interface{}) string {
 func toolErrJSON(msg string) string { return marshalJSON(map[string]string{"error": msg}) }
 
 // errDisabled 依赖未配置
-func errDisabled(service string) error { return fmt.Errorf("%s-service 未配置，功能未启用", service) }
+func errDisabled(service string) error {
+	return fmt.Errorf("%s-service 未配置，功能未启用", service)
+}
 
 // orderJSON 订单摘要 → JSON 视图
 func orderJSON(o *OrderSummary) map[string]interface{} {

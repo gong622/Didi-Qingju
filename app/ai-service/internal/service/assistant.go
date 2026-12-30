@@ -4,8 +4,8 @@ package service
 import (
 	"context"
 
-	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/ai/v1"
+	common "qingju-bike/api/common/v1"
 	"qingju-bike/app/ai-service/internal/biz"
 	pkgauth "qingju-bike/pkg/auth"
 )
@@ -78,10 +78,10 @@ func (s *AssistantService) ListMessages(ctx context.Context, req *v1.ListMessage
 	list := make([]*v1.Message, 0, len(msgs))
 	for _, m := range msgs {
 		list = append(list, &v1.Message{
-			MessageId:   m.ID,
-			Role:        m.Role,
-			Content:     m.Content,
-			CreatedAt:   m.CreatedAt.Unix(),
+			MessageId: m.ID,
+			Role:      m.Role,
+			Content:   m.Content,
+			CreatedAt: m.CreatedAt.Unix(),
 		})
 	}
 	return &v1.ListMessagesReply{Messages: list}, nil

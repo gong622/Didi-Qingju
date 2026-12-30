@@ -31,7 +31,7 @@ const (
 
 // 产品状态
 const (
-	RideCardProductOnSale int32 = 0 // 在售
+	RideCardProductOnSale  int32 = 0 // 在售
 	RideCardProductOffline int32 = 1 // 下架
 )
 
@@ -70,21 +70,21 @@ type UserRideCard struct {
 
 // CardOrder 购卡单
 type CardOrder struct {
-	ID        int64
-	UserID    int64
-	ProductID int64
+	ID         int64
+	UserID     int64
+	ProductID  int64
 	AmountCent int64
-	Status    int32
-	PaymentID int64 // 关联支付单 ID（未创建时为 0）
-	CreatedAt time.Time
+	Status     int32
+	PaymentID  int64 // 关联支付单 ID（未创建时为 0）
+	CreatedAt  time.Time
 }
 
 // CardBenefit 结算时骑行卡权益应用结果
 type CardBenefit struct {
-	Applied       bool
+	Applied        bool
 	UserRideCardID int64
-	CardTitle     string
-	DiscountCent  int64
+	CardTitle      string
+	DiscountCent   int64
 }
 
 // RideCardRepo 骑行卡数据访问接口

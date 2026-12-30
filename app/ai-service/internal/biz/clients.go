@@ -36,15 +36,15 @@ type OrderConfigInfo struct {
 
 // PaymentInfo 支付单摘要
 type PaymentInfo struct {
-	PaymentID int64
-	OrderID   int64
-	UserID    int64 // 工具层用于归属校验
-	Channel   string
+	PaymentID  int64
+	OrderID    int64
+	UserID     int64 // 工具层用于归属校验
+	Channel    string
 	AmountCent int64
-	Status    int32 // 0=待支付 1=成功 2=失败 3=已退款 4=已关闭
-	CreatedAt time.Time
-	PaidAt    time.Time
-	BizType   string
+	Status     int32 // 0=待支付 1=成功 2=失败 3=已退款 4=已关闭
+	CreatedAt  time.Time
+	PaidAt     time.Time
+	BizType    string
 }
 
 // PaymentClient payment-service 客户端
@@ -94,17 +94,17 @@ type CouponTemplate struct {
 
 // RideCardProductInfo 骑行卡套餐
 type RideCardProductInfo struct {
-	ProductID          int64
-	Code               string
-	Title              string
-	PriceCent          int64
-	OriginalPriceCent  int64
-	ValidDays          int64
-	RideCount          int64 // 0=不限次
-	FreeMinutes        int64
+	ProductID           int64
+	Code                string
+	Title               string
+	PriceCent           int64
+	OriginalPriceCent   int64
+	ValidDays           int64
+	RideCount           int64 // 0=不限次
+	FreeMinutes         int64
 	OvertimeDiscountPct int64 // 50=超时五折
-	Description        string
-	Tag                string
+	Description         string
+	Tag                 string
 }
 
 // ActivityClient activity-service 客户端

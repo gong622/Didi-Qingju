@@ -98,7 +98,7 @@ type fakeBikeClient struct {
 	called   []string
 	parked   []string
 	check    *biz.LocationCheck // ValidateLocation 固定返回值；nil 时默认区内且可还车
-	lockFail bool              // true 模拟车辆已被并发抢占
+	lockFail bool               // true 模拟车辆已被并发抢占
 }
 
 func (f *fakeBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeInfo, error) {
