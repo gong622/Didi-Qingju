@@ -108,6 +108,8 @@ Page({
     wx.showLoading({ title: '开锁中', mask: true })
     api.payment.depositStatus().then((d) => {
       if (d.status === 'HELD') {
+        // 先收掉本方法开头的 loading，避免与 doUnlock 内部的 showLoading 不配对
+        wx.hideLoading()
         this.doUnlock(bikeNo)
         return
       }

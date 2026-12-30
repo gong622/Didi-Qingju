@@ -396,7 +396,7 @@ Page({
     let banner = { text: '', action: '' }
 
     if (d.orderStatus === 'riding') {
-      mainBtn = { text: '继续骑行 ¥' + d.rideInfo.feeText + ' · ' + d.rideInfo.durationText, disabled: false, kind: 'primary', icon: '', action: 'riding' }
+      mainBtn = { text: '继续骑行', disabled: false, kind: 'primary', icon: '', action: 'riding' }
       decide = null
     } else if (!d.logged) {
       mainBtn = { text: '登录后开始用车', disabled: false, kind: 'primary', icon: '', action: 'login' }
