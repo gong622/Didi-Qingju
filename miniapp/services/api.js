@@ -152,10 +152,33 @@ const payment = {
   query(paymentId) {
     return api.get('/payments/' + paymentId)
   },
+  // 创建支付单：data 传 { order_id, user_id, channel, amount_cent, biz_type }
+  // biz_type: order=骑行车费 ride_card=购卡 deposit=押金（建单前缴纳，无需 order_id）
+  create(data) {
+    return api.post('/payments', data)
+  },
   // 模拟渠道支付确认（对应真实微信支付的拉起+回调；演示环境用）
   mockConfirm(paymentId) {
     return api.post('/payments/' + paymentId + '/mock/confirm', {})
+  },
+  // 押金状态：返回 { status: 'NONE'=未缴 | 'HELD'=在存, payment_id, amount_cent }
+  depositStatus() {
+    return api.get('/payments/deposit')
   }
 }
 
-module.exports = { auth, user, bike, order, location, payment, operation, activity }
+// --- AI 骑行助手（ai-service 8107）---
+const assistant = {
+  // conversationId 传 0 或不传=新建会话；返回 { conversation_id, reply, tool_traces, degraded }
+  chat(conversationId, message) {
+    return api.post('/assistant/chat', { conversation_id: conversationId || 0, message })
+  },
+  conversations(pageNum) {
+    return api.get('/assistant/conversations', pageQuery(pageNum))
+  },
+  messages(conversationId) {
+    return api.get('/assistant/conversations/' + conversationId + '/messages')
+  }
+}
+
+module.exports = { auth, user, bike, order, location, payment, operation, activity, assistant }

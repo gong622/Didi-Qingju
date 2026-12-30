@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
+	"qingju-bike/pkg/configx"
 	"github.com/go-kratos/kratos/v2/log"
 
 	"qingju-bike/app/location-service/internal/biz"
@@ -34,10 +34,10 @@ func loadConfig() (*conf.Bootstrap, error) {
 	if env == "" {
 		env = "dev"
 	}
-	sources := []config.Source{file.NewSource(flagconf + "/config.yaml")}
+	sources := []config.Source{configx.NewFileSource(flagconf + "/config.yaml")}
 	overlay := fmt.Sprintf("%s/config.%s.yaml", flagconf, env)
 	if _, err := os.Stat(overlay); err == nil {
-		sources = append(sources, file.NewSource(overlay))
+		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
 	defer c.Close()
@@ -47,6 +47,9 @@ func loadConfig() (*conf.Bootstrap, error) {
 	bc := &conf.Bootstrap{}
 	if err := c.Scan(bc); err != nil {
 		return nil, fmt.Errorf("scan config: %w", err)
+	}
+	if err := configx.ValidateProdSecret(bc.Auth.Secret); err != nil {
+		return nil, err
 	}
 	return bc, nil
 }
@@ -112,6 +115,22 @@ func main() {
 	}
 
 	useCase := biz.NewLocationUseCase(repo, logger).AttachSink(sink)
+
+	// 归属校验依赖：order-service gRPC（地址为空时返回 nil，校验自动降级跳过）
+	clientsCtx := context.Background()
+	var orderAddr string
+	if bc.Clients != nil {
+		orderAddr = bc.Clients.OrderAddr
+	}
+	orderClient, orderCleanup, err := data.NewOrderClient(clientsCtx, orderAddr)
+	if err != nil {
+		panic(err)
+	}
+	defer orderCleanup()
+	if orderClient != nil {
+		useCase = useCase.AttachOrderClient(orderClient)
+	}
+
 	svc := service.NewLocationService(useCase)
 
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)

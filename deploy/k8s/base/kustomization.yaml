@@ -1,0 +1,9 @@
+# 基础层公共资源（namespace + configmap），可 kustomize apply
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: qingju
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secret.example.yaml
+  - network-policy.yaml

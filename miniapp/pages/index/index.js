@@ -1,5 +1,6 @@
 // 首页：全屏地图 + 状态机驱动的主按钮 / 决策卡抽屉
 // 首页只回答三件事：附近能不能骑、能在哪还、扫码前费用规则是什么
+const session = require('../../services/session')
 const api = require('../../services/api')
 const ride = require('../../services/ride')
 const pricing = require('../../services/pricing')
@@ -85,7 +86,7 @@ Page({
   },
 
   onShow() {
-    const logged = !!wx.getStorageSync('token')
+    const logged = session.isLoggedIn()
     this.setData({ logged })
     this.refreshOrderState()
     // 运营范围与附近车辆均为公开接口，未登录也展示（扫码开锁才要求登录）
@@ -395,7 +396,7 @@ Page({
     let banner = { text: '', action: '' }
 
     if (d.orderStatus === 'riding') {
-      mainBtn = { text: '继续骑行 ¥' + d.rideInfo.feeText + ' · ' + d.rideInfo.durationText, disabled: false, kind: 'primary', icon: '', action: 'riding' }
+      mainBtn = { text: '继续骑行', disabled: false, kind: 'primary', icon: '', action: 'riding' }
       decide = null
     } else if (!d.logged) {
       mainBtn = { text: '登录后开始用车', disabled: false, kind: 'primary', icon: '', action: 'login' }
@@ -512,11 +513,11 @@ Page({
   },
 
   goReport() {
-    wx.navigateTo({ url: '/pages/report/report' })
+    wx.navigateTo({ url: '/subpkg/report/report' })
   },
 
   goOrders() {
-    wx.navigateTo({ url: '/pages/order/order' })
+    wx.navigateTo({ url: '/subpkg/order/order' })
   },
 
   onService() {

@@ -16,6 +16,15 @@ service PaymentService {
     };
   }
 
+  // QueryDeposit 查询用户押金状态（HTTP 调用 user_id 取自 JWT；gRPC 内部调用显式传 user_id）。
+  // 注意：必须声明在 QueryPayment 之前——kratos HTTP 路由按声明顺序匹配，
+  // /payments/deposit 若排在 /payments/{payment_id} 之后会被通配吞掉
+  rpc QueryDeposit (QueryDepositRequest) returns (DepositStatus) {
+    option (google.api.http) = {
+      get: "/api/v1/payments/deposit"
+    };
+  }
+
   // QueryPayment 查询支付状态
   rpc QueryPayment (QueryPaymentRequest) returns (Payment) {
     option (google.api.http) = {
@@ -39,6 +48,27 @@ service PaymentService {
       body: "*"
     };
   }
+
+  // ClosePayment 关闭待支付支付单（业务侧放弃支付，如骑行卡全额抵扣后作废原支付单）；
+  // 仅待支付状态可关闭，已成功/已退款/已关闭拒绝，已关闭幂等返回
+  rpc ClosePayment (ClosePaymentRequest) returns (Payment) {
+    option (google.api.http) = {
+      post: "/api/v1/payments/{payment_id}/close"
+      body: "*"
+    };
+  }
+
+  // ReleaseDeposit 退还押金（仅 gRPC 内部调用）：退还用户最新一笔已成功的押金支付单，
+  // 无已缴押金时幂等返回 NONE；订单正常结算后由 order-service 调用
+  rpc ReleaseDeposit (ReleaseDepositRequest) returns (DepositStatus) {
+  }
+
+  // ListRefunds 查询支付单退款流水（含部分退款明细）
+  rpc ListRefunds (ListRefundsRequest) returns (ListRefundsReply) {
+    option (google.api.http) = {
+      get: "/api/v1/payments/{payment_id}/refunds"
+    };
+  }
 }
 
 // Payment 支付单实体
@@ -48,7 +78,7 @@ message Payment {
   int64 user_id = 3;
   string channel = 4;     // wechat / alipay / mock
   int64 amount_cent = 5;
-  int32 status = 6;       // 0=待支付 1=成功 2=失败 3=已退款
+  int32 status = 6;       // 0=待支付 1=成功 2=失败 3=已退款 4=已关闭
   string transaction_id = 7; // 渠道流水号
   int64 created_at = 8;
   int64 paid_at = 9;
@@ -80,4 +110,43 @@ message RefundRequest {
 
 message MockConfirmPaymentRequest {
   int64 payment_id = 1;
+}
+
+message ClosePaymentRequest {
+  int64 payment_id = 1;
+  string reason = 2;      // 关闭原因（记录日志用）
+}
+
+message QueryDepositRequest {
+  int64 user_id = 1;      // HTTP 调用时忽略，取 JWT 中的用户
+}
+
+message ReleaseDepositRequest {
+  int64 user_id = 1;
+  string reason = 2;      // 退还原因（记录日志用）
+}
+
+// DepositStatus 用户押金状态
+message DepositStatus {
+  string status = 1;      // NONE=未缴押金 HELD=押金已缴（在存）
+  int64 payment_id = 2;   // 押金支付单 ID（NONE 时为 0）
+  int64 amount_cent = 3;  // 押金金额（NONE 时为 0）
+}
+
+message ListRefundsRequest {
+  int64 payment_id = 1;
+}
+
+message RefundRecord {
+  int64 refund_id = 1;    // 退款流水 ID
+  int64 payment_id = 2;   // 关联支付单 ID
+  int64 amount_cent = 3;  // 本次退款金额（分）
+  int32 status = 4;       // 0=处理中 1=成功（mock 渠道） 2=失败
+  string reason = 5;      // 退款原因
+  int64 created_at = 6;   // Unix 秒
+}
+
+message ListRefundsReply {
+  repeated RefundRecord refunds = 1;
+  int64 refunded_total_cent = 2; // 累计已退款金额（分）
 }

@@ -77,6 +77,23 @@ service ActivityService {
   // ApplyRideCardBenefit 结算时应用骑行卡权益（order-service 经 gRPC 调用：选卡+算抵扣+原子扣次）
   rpc ApplyRideCardBenefit (ApplyRideCardBenefitRequest) returns (ApplyRideCardBenefitReply) {
   }
+
+  // ===== 骑行卡套餐管理（admin） =====
+  // CreateRideCardProduct 创建骑行卡套餐
+  rpc CreateRideCardProduct (CreateRideCardProductRequest) returns (RideCardProduct) {
+    option (google.api.http) = {
+      post: "/api/v1/ride-cards/products"
+      body: "*"
+    };
+  }
+
+  // SetRideCardProductStatus 套餐上/下架
+  rpc SetRideCardProductStatus (SetRideCardProductStatusRequest) returns (RideCardProduct) {
+    option (google.api.http) = {
+      put: "/api/v1/ride-cards/products/{product_id}/status"
+      body: "*"
+    };
+  }
 }
 
 // Coupon 优惠券模板
@@ -212,7 +229,39 @@ message ApplyRideCardBenefitRequest {
   int64 order_id = 2;      // 骑行订单 ID（日志/审计）
   int64 minutes = 3;       // 骑行时长（分钟）
   int64 fee_cent = 4;      // 无卡正常计费金额（分）
-  int64 fee_free_cent = 5; // 免费时长节点的计费金额（分，order 按套餐免费时长计算传入）
+  // deprecated：免费时长节点费用应由卡套餐的 free_minutes 决定，改经 fee_params 传入；
+  // fee_params 缺省时（历史调用方）回落使用本字段
+  int64 fee_free_cent = 5;
+  // 当前订单档位的计费参数：activity 按每张卡的 free_minutes 自行计算免费节点费用，
+  // 消除 order 侧 free_minutes 双份硬编码（免费时长以卡套餐为唯一事实源）
+  RideFeeParams fee_params = 6;
+}
+
+// RideFeeParams 订单档位计费参数（分/分钟）：fee(m) = m<=base ? base_fee : min(base_fee + ceil((m-base)/unit)*unit_fee, cap)
+message RideFeeParams {
+  int64 base_fee_cent = 1;         // 当前档位起步价（含 base_duration_minutes）
+  int64 cap_cent = 2;              // 当前档位封顶
+  int32 base_duration_minutes = 3; // 起步包含时长
+  int32 unit_duration_minutes = 4; // 超时计费周期（向上取整）
+  int64 unit_fee_cent = 5;         // 每计费周期费用
+}
+
+message CreateRideCardProductRequest {
+  string code = 1;                 // 唯一编码
+  string title = 2;
+  int64 price_cent = 3;
+  int64 original_price_cent = 4;   // 划线原价，0 不展示
+  int64 valid_days = 5;
+  int64 ride_count = 6;            // 0=不限次
+  int64 free_minutes = 7;          // 每次骑行免费时长（分钟）
+  int64 overtime_discount_pct = 8; // 超时折扣百分比，50=五折
+  string description = 9;
+  string tag = 10;
+}
+
+message SetRideCardProductStatusRequest {
+  int64 product_id = 1;
+  int32 status = 2; // 0=在售 1=下架
 }
 
 message ApplyRideCardBenefitReply {

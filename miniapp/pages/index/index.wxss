@@ -109,6 +109,8 @@
   position: fixed;
   left: 7%;
   width: 86%;
+  bottom: 24rpx; /* 不支持 env() 的机型兜底 */
+  bottom: calc(24rpx + constant(safe-area-inset-bottom));
   bottom: calc(24rpx + env(safe-area-inset-bottom));
   z-index: 50;
   display: flex;
@@ -289,6 +291,9 @@
   border: 2rpx solid rgba(255, 255, 255, 0.6);
   box-shadow: 0 8rpx 24rpx rgba(0, 133, 118, 0.35);
   padding: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .main-btn::after {

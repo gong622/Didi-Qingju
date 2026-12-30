@@ -3,6 +3,7 @@ package data
 
 import (
 	"context"
+	stderrors "errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -161,6 +162,15 @@ func (r *rideCardRepository) FindProduct(ctx context.Context, id int64) (*biz.Ri
 	return toProduct(&po), nil
 }
 
+func (r *rideCardRepository) SaveProduct(ctx context.Context, p *biz.RideCardProduct) error {
+	return r.data.db.WithContext(ctx).Create(toProductPO(p)).Error
+}
+
+func (r *rideCardRepository) UpdateProductStatus(ctx context.Context, id int64, status int32) error {
+	return r.data.db.WithContext(ctx).Model(&RideCardProductPO{}).
+		Where("id = ?", id).UpdateColumn("status", status).Error
+}
+
 func (r *rideCardRepository) SaveCardOrder(ctx context.Context, o *biz.CardOrder) error {
 	return r.data.db.WithContext(ctx).Create(toCardOrderPO(o)).Error
 }
@@ -195,6 +205,19 @@ func (r *rideCardRepository) SaveUserCard(ctx context.Context, c *biz.UserRideCa
 		RideCount: c.RideCount, RemainCount: c.RemainCount, Status: c.Status,
 		StartAt: c.StartAt, ExpireAt: c.ExpireAt,
 	}).Error
+}
+
+// FindUserCardByCardOrder 按购卡单查卡；无卡返回 (nil, nil)（回调自愈判断用）
+func (r *rideCardRepository) FindUserCardByCardOrder(ctx context.Context, cardOrderID int64) (*biz.UserRideCard, error) {
+	var po UserRideCardPO
+	err := r.data.db.WithContext(ctx).First(&po, "card_order_id = ?", cardOrderID).Error
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return toUserCard(&po, nil), nil
 }
 
 func (r *rideCardRepository) productMap(ctx context.Context) (map[int64]*biz.RideCardProduct, error) {

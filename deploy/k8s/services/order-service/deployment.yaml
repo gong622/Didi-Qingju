@@ -1,0 +1,81 @@
+# order-service-service 部署模板（依据 deploy/k8s/services/user-service/deployment.yaml 生成）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: qingju
+  labels:
+    app: order-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: order-service
+          image: registry.example.com/qingju/order-service:v0.1.0  # 替换为真实镜像
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8102  # HTTP
+            - containerPort: 9102  # gRPC
+          envFrom:
+            - configMapRef:
+                name: qingju-common-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: JWT_SECRET
+            - name: MYSQL_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: MYSQL_DSN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8102
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8102
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: qingju
+spec:
+  selector:
+    app: order-service
+  ports:
+    - name: http
+      port: 8102
+      targetPort: 8102
+    - name: grpc
+      port: 9102
+      targetPort: 9102

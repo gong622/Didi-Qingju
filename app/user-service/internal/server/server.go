@@ -37,6 +37,11 @@ func NewHTTPServer(c *conf.Server, authC *conf.Auth, as *service.AuthService, us
 	route.GET("/healthz", func(ctx http.Context) error {
 		return ctx.JSON(200, map[string]string{"status": "UP"})
 	})
+
+	// 进程内请求指标（仅内网服务端口，网关不转发 /metrics）
+	route.GET("/metrics", func(ctx http.Context) error {
+		return ctx.JSON(200, pkgmiddleware.MetricsSnapshot())
+	})
 	return srv
 }
 

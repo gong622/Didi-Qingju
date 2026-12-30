@@ -19,8 +19,8 @@ import (
 type OrderPO struct {
 	ID              int64  `gorm:"primaryKey"`
 	UserID          int64  `gorm:"index"`
-	BikeNo          string `gorm:"size:32"`
-	Status          int32  `gorm:"index"`
+	BikeNo          string `gorm:"size:32;index:idx_orders_bike_no_status,priority:1"` // 与 status 组成复合索引：MQTT 守卫高频按 bike_no+status 查询
+	Status          int32  `gorm:"index;index:idx_orders_bike_no_status,priority:2"`
 	StartLatitude   float64
 	StartLongitude  float64
 	EndLatitude     float64
@@ -149,23 +149,43 @@ func (r *orderRepository) FindByID(ctx context.Context, id int64) (*biz.Order, e
 	return toOrder(&po), nil
 }
 
+func (r *orderRepository) orderUpdates(o *biz.Order) map[string]interface{} {
+	return map[string]interface{}{
+		"status":            o.Status,
+		"end_latitude":      o.EndLatitude,
+		"end_longitude":     o.EndLongitude,
+		"end_time":          o.EndTime,
+		"duration_minutes":  o.DurationMinutes,
+		"fee_cent":          o.FeeCent,
+		"discount_cent":     o.DiscountCent,
+		"user_coupon_id":    o.UserCouponID,
+		"ride_card_id":      o.RideCardID,
+		"handling_fee_cent": o.HandlingFeeCent,
+		"pay_status":        o.PayStatus,
+		"payment_id":        o.PaymentID,
+	}
+}
+
 func (r *orderRepository) Update(ctx context.Context, o *biz.Order) error {
 	return r.data.db.WithContext(ctx).Model(&OrderPO{}).
 		Where("id = ?", o.ID).
-		Updates(map[string]interface{}{
-			"status":            o.Status,
-			"end_latitude":      o.EndLatitude,
-			"end_longitude":     o.EndLongitude,
-			"end_time":          o.EndTime,
-			"duration_minutes":  o.DurationMinutes,
-			"fee_cent":          o.FeeCent,
-			"discount_cent":     o.DiscountCent,
-			"user_coupon_id":    o.UserCouponID,
-			"ride_card_id":      o.RideCardID,
-			"handling_fee_cent": o.HandlingFeeCent,
-			"pay_status":        o.PayStatus,
-			"payment_id":        o.PaymentID,
-		}).Error
+		Updates(r.orderUpdates(o)).Error
+}
+
+// UpdateWithStatusCheck 带前置订单状态的 CAS 更新，防并发还车双结算
+func (r *orderRepository) UpdateWithStatusCheck(ctx context.Context, o *biz.Order, fromStatus int32) (bool, error) {
+	res := r.data.db.WithContext(ctx).Model(&OrderPO{}).
+		Where("id = ? AND status = ?", o.ID, fromStatus).
+		Updates(r.orderUpdates(o))
+	return res.Error == nil && res.RowsAffected > 0, res.Error
+}
+
+// UpdateWithPayStatusCheck 带前置支付状态的 CAS 更新，防并发支付回调覆盖
+func (r *orderRepository) UpdateWithPayStatusCheck(ctx context.Context, o *biz.Order, fromStatus int32) (bool, error) {
+	res := r.data.db.WithContext(ctx).Model(&OrderPO{}).
+		Where("id = ? AND pay_status = ?", o.ID, fromStatus).
+		Updates(r.orderUpdates(o))
+	return res.Error == nil && res.RowsAffected > 0, res.Error
 }
 
 func (r *orderRepository) ListByUser(ctx context.Context, userID int64, offset, limit int) ([]*biz.Order, int64, error) {

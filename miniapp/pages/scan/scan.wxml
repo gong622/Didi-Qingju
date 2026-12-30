@@ -34,3 +34,23 @@
     <view class="confirm-cancel" bindtap="onCancelConfirm">取消</view>
   </view>
 </view>
+
+<!-- 押金缴纳层：开锁前未缴押金时拦截展示 -->
+<view class="confirm-mask" wx:if="{{depositVisible}}">
+  <view class="confirm-panel" catchtap="">
+    <view class="confirm-title">缴纳用车押金</view>
+    <view class="deposit-amount">¥{{depositAmountText}}</view>
+    <view class="confirm-item">
+      <text class="confirm-dot"></text>
+      <text class="confirm-text">骑行前需缴纳押金，还车结算完成（车费支付成功）后自动原路退还</text>
+    </view>
+    <view class="confirm-item">
+      <text class="confirm-dot"></text>
+      <text class="confirm-text">演示环境为模拟支付渠道，点击确认即完成缴纳</text>
+    </view>
+    <button class="confirm-btn" bindtap="onPayDeposit" disabled="{{depositPaying}}">
+      {{depositPaying ? '缴纳中…' : '确认缴纳'}}
+    </button>
+    <view class="confirm-cancel" bindtap="onCancelDeposit">暂不骑行</view>
+  </view>
+</view>

@@ -6,6 +6,7 @@ package biz
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -90,12 +91,17 @@ type CardBenefit struct {
 type RideCardRepo interface {
 	ListProducts(ctx context.Context) ([]*RideCardProduct, error)
 	FindProduct(ctx context.Context, id int64) (*RideCardProduct, error)
+	// SaveProduct 新建套餐（运营管理）；UpdateProductStatus 上/下架（仅改状态列）
+	SaveProduct(ctx context.Context, p *RideCardProduct) error
+	UpdateProductStatus(ctx context.Context, id int64, status int32) error
 	SaveCardOrder(ctx context.Context, o *CardOrder) error
 	SetCardOrderPayment(ctx context.Context, id, paymentID int64) error
 	FindCardOrder(ctx context.Context, id int64) (*CardOrder, error)
 	// MarkCardOrderPaid CAS 置为已支付：WHERE id + status=待支付，false 表示已处理过（幂等）
 	MarkCardOrderPaid(ctx context.Context, id, paymentID int64) (bool, error)
 	SaveUserCard(ctx context.Context, c *UserRideCard) error
+	// FindUserCardByCardOrder 按购卡单查卡（回调自愈：判断已支付购卡单是否已激活）；无卡返回 nil,nil
+	FindUserCardByCardOrder(ctx context.Context, cardOrderID int64) (*UserRideCard, error)
 	// ListActiveCardsWithProduct 用户生效中的持卡（status=生效 AND expire_at>now），联表带产品权益参数
 	ListActiveCardsWithProduct(ctx context.Context, userID int64) ([]*UserRideCard, error)
 	ListUserCardsWithProduct(ctx context.Context, userID int64) ([]*UserRideCard, error)
@@ -177,18 +183,29 @@ func (uc *RideCardUseCase) Purchase(ctx context.Context, userID, productID int64
 }
 
 // ConfirmPaid 购卡支付成功回调（payment-service 经 gRPC 调用）：CAS 置购卡单为已支付后激活骑行卡。
-// 幂等：购卡单已支付时返回 activated=false；并发回调只有一个能完成 CAS。
+// 幂等：购卡单已支付且卡已存在时返回 activated=false；
+// 自愈：已支付但卡缺失（历史激活失败，如 SaveUserCard 报错）时补建卡，
+// 配合 payment 侧回调补偿扫描（未确认则周期重发）形成闭环。
 func (uc *RideCardUseCase) ConfirmPaid(ctx context.Context, cardOrderID, paymentID int64) (bool, error) {
 	co, err := uc.repo.FindCardOrder(ctx, cardOrderID)
 	if err != nil {
 		return false, errors.NotFound("card order %d", cardOrderID)
 	}
-	if co.Status == CardOrderStatusPaid {
-		uc.log.WithContext(ctx).Infof("card order %d already paid, confirm idempotent", cardOrderID)
-		return false, nil
-	}
 	if co.PaymentID != 0 && co.PaymentID != paymentID {
 		return false, errors.BadRequest("card order %d payment mismatch: expect %d got %d", cardOrderID, co.PaymentID, paymentID)
+	}
+	if co.Status == CardOrderStatusPaid {
+		existing, err := uc.repo.FindUserCardByCardOrder(ctx, cardOrderID)
+		if err != nil {
+			return false, errors.Internal("find card for order %d: %v", cardOrderID, err)
+		}
+		if existing != nil {
+			uc.log.WithContext(ctx).Infof("card order %d already paid and activated, confirm idempotent", cardOrderID)
+			return false, nil
+		}
+		// 已支付但卡缺失：补偿激活（历史激活失败的存量单由此自愈）
+		uc.log.WithContext(ctx).Warnf("card order %d paid but card missing, re-activating as compensation", cardOrderID)
+		return uc.activateCard(ctx, co)
 	}
 	ok, err := uc.repo.MarkCardOrderPaid(ctx, cardOrderID, paymentID)
 	if err != nil {
@@ -196,11 +213,17 @@ func (uc *RideCardUseCase) ConfirmPaid(ctx context.Context, cardOrderID, payment
 	}
 	if !ok {
 		uc.log.WithContext(ctx).Infof("card order %d paid by concurrent callback, idempotent", cardOrderID)
+		// 并发方已完成 CAS，卡是否建成由对方负责；此处幂等返回
 		return false, nil
 	}
+	return uc.activateCard(ctx, co)
+}
+
+// activateCard 按购卡单激活骑行卡（ConfirmPaid 的 CAS 成功与补偿自愈共用）
+func (uc *RideCardUseCase) activateCard(ctx context.Context, co *CardOrder) (bool, error) {
 	p, err := uc.repo.FindProduct(ctx, co.ProductID)
 	if err != nil {
-		return false, errors.Internal("find product %d for card order %d: %v", co.ProductID, cardOrderID, err)
+		return false, errors.Internal("find product %d for card order %d: %v", co.ProductID, co.ID, err)
 	}
 	now := time.Now()
 	card := &UserRideCard{
@@ -216,11 +239,57 @@ func (uc *RideCardUseCase) ConfirmPaid(ctx context.Context, cardOrderID, payment
 		Product:     p,
 	}
 	if err := uc.repo.SaveUserCard(ctx, card); err != nil {
-		return false, errors.Internal("activate ride card for order %d: %v", cardOrderID, err)
+		return false, errors.Internal("activate ride card for order %d: %v", co.ID, err)
 	}
 	uc.log.WithContext(ctx).Infof("ride card %d activated for user %d (product=%s, expire=%s)",
 		card.ID, co.UserID, p.Title, card.ExpireAt.Format(time.RFC3339))
 	return true, nil
+}
+
+// CreateProduct 新建骑行卡套餐（运营管理，admin）
+func (uc *RideCardUseCase) CreateProduct(ctx context.Context, p *RideCardProduct) (*RideCardProduct, error) {
+	if p.Code == "" || p.Title == "" {
+		return nil, errors.BadRequest("code and title are required")
+	}
+	if p.PriceCent <= 0 || p.ValidDays <= 0 {
+		return nil, errors.BadRequest("price_cent and valid_days must be positive")
+	}
+	if p.FreeMinutes < 0 || p.OvertimeDiscountPct < 0 || p.OvertimeDiscountPct > 100 {
+		return nil, errors.BadRequest("free_minutes must be >= 0 and overtime_discount_pct in [0,100]")
+	}
+	if p.RideCount < 0 {
+		return nil, errors.BadRequest("ride_count must be >= 0 (0=unlimited)")
+	}
+	p.ID = idgen.Next()
+	p.Status = RideCardProductOnSale
+	if err := uc.repo.SaveProduct(ctx, p); err != nil {
+		// code 唯一索引冲突 → 409 冲突；其余内部错误细节只进日志，不透给客户端
+		if isDuplicateEntry(err) {
+			return nil, errors.Conflict("ride card product code %q already exists", p.Code)
+		}
+		uc.log.WithContext(ctx).Errorf("save ride card product %s: %v", p.Code, err)
+		return nil, errors.Internal("operation failed, try later")
+	}
+	uc.log.WithContext(ctx).Infof("ride card product %d created (code=%s price=%d free_minutes=%d)",
+		p.ID, p.Code, p.PriceCent, p.FreeMinutes)
+	return p, nil
+}
+
+// SetProductStatus 套餐上/下架（运营管理，admin）
+func (uc *RideCardUseCase) SetProductStatus(ctx context.Context, productID int64, status int32) (*RideCardProduct, error) {
+	if status != RideCardProductOnSale && status != RideCardProductOffline {
+		return nil, errors.BadRequest("invalid product status: %d", status)
+	}
+	p, err := uc.repo.FindProduct(ctx, productID)
+	if err != nil {
+		return nil, errors.NotFound("ride card product %d", productID)
+	}
+	if err := uc.repo.UpdateProductStatus(ctx, productID, status); err != nil {
+		return nil, errors.Internal("update product status: %v", err)
+	}
+	p.Status = status
+	uc.log.WithContext(ctx).Infof("ride card product %d status -> %d", productID, status)
+	return p, nil
 }
 
 // ListUserCards 用户持卡列表（已过期状态惰性计算展示，不改库）
@@ -240,8 +309,12 @@ func (uc *RideCardUseCase) ListUserCards(ctx context.Context, userID int64) ([]*
 
 // ApplyBenefit 结算时应用骑行卡权益：按优先级选卡（有限次卡优先，剩余次数少者优先、先到期者优先），
 // 计算抵扣并对有限次卡 CAS 扣次；扣次失败（并发用尽）尝试下一张卡。
-// feeFreeCent 为免费时长节点的计费金额（order-service 按 free_minutes 套餐参数计算传入）。
-func (uc *RideCardUseCase) ApplyBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*CardBenefit, error) {
+// feeAt 为计费函数（输入骑行分钟数返回该时长费用），由调用方按订单档位计费参数构造；
+// 免费时长节点费用 = feeAt(卡套餐的 FreeMinutes)，免费时长以卡套餐为唯一事实源。
+func (uc *RideCardUseCase) ApplyBenefit(ctx context.Context, userID, orderID, minutes, feeCent int64, feeAt func(int64) int64) (*CardBenefit, error) {
+	if feeAt == nil {
+		return nil, errors.Internal("fee calculator is required")
+	}
 	cards, err := uc.repo.ListActiveCardsWithProduct(ctx, userID)
 	if err != nil {
 		return nil, errors.Internal("list active ride cards: %v", err)
@@ -252,7 +325,7 @@ func (uc *RideCardUseCase) ApplyBenefit(ctx context.Context, userID, orderID, mi
 		if p == nil {
 			continue
 		}
-		discount := cardDiscount(minutes, feeCent, feeFreeCent, p.FreeMinutes, p.OvertimeDiscountPct)
+		discount := cardDiscount(minutes, feeCent, feeAt, p.FreeMinutes, p.OvertimeDiscountPct)
 		if c.RideCount > 0 { // 有限次卡需扣次，CAS 失败换下一张
 			ok, err := uc.repo.DecrRemainCount(ctx, c.ID)
 			if err != nil {
@@ -292,11 +365,12 @@ func sortCardsByPriority(cards []*UserRideCard) {
 // cardDiscount 计算骑行卡抵扣金额（分）：
 // 骑行时长 ≤ 免费时长 → 全免（封顶计费金额）；
 // 超时 → 应付 = 超出免费时长部分的费用 × pct/100（四舍五入到分），抵扣 = 计费 − 应付。
-func cardDiscount(minutes, feeCent, feeFreeCent, freeMinutes, overtimeDiscountPct int64) int64 {
+// feeAt(分钟) 返回该时长的无卡计费金额，免费节点费用 = feeAt(freeMinutes)。
+func cardDiscount(minutes, feeCent int64, feeAt func(int64) int64, freeMinutes, overtimeDiscountPct int64) int64 {
 	if minutes <= freeMinutes {
 		return feeCent
 	}
-	overtime := feeCent - feeFreeCent
+	overtime := feeCent - feeAt(freeMinutes)
 	if overtime < 0 {
 		overtime = 0
 	}
@@ -309,4 +383,9 @@ func cardDiscount(minutes, feeCent, feeFreeCent, freeMinutes, overtimeDiscountPc
 		discount = feeCent
 	}
 	return discount
+}
+
+// isDuplicateEntry 判断 MySQL 唯一索引冲突（GORM 未开启 TranslateError，按驱动错误文本识别）
+func isDuplicateEntry(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Duplicate entry")
 }

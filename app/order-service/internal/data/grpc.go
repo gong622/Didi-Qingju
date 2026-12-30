@@ -11,6 +11,7 @@ import (
 	bikev1 "qingju-bike/api/bike/v1"
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/grpcx"
 )
 
 // NewBikeClient 连接 bike-service gRPC；addr 为空返回 (nil, cleanup, nil)。
@@ -18,7 +19,7 @@ func NewBikeClient(ctx context.Context, addr string) (biz.BikeClient, func(), er
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -40,6 +41,18 @@ func (c *grpcBikeClient) GetBike(ctx context.Context, bikeNo string) (*biz.BikeI
 		Latitude:  b.Latitude,
 		Longitude: b.Longitude,
 	}, nil
+}
+
+func (c *grpcBikeClient) TryLockBike(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, error) {
+	reply, err := c.client.TryLockBike(ctx, &bikev1.TryLockBikeRequest{
+		BikeNo:     bikeNo,
+		FromStatus: fromStatus,
+		ToStatus:   toStatus,
+	})
+	if err != nil {
+		return false, err
+	}
+	return reply.Locked, nil
 }
 
 func (c *grpcBikeClient) SetBikeStatus(ctx context.Context, bikeNo string, status int32) error {
@@ -81,7 +94,7 @@ func NewPaymentClient(ctx context.Context, addr string) (biz.PaymentClient, func
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -106,12 +119,38 @@ func (c *grpcPaymentClient) CreatePayment(ctx context.Context, orderID, userID i
 	return reply.PaymentId, reply.PayParams, nil
 }
 
+func (c *grpcPaymentClient) ClosePayment(ctx context.Context, paymentID int64, reason string) error {
+	_, err := c.client.ClosePayment(ctx, &paymentv1.ClosePaymentRequest{
+		PaymentId: paymentID,
+		Reason:    reason,
+	})
+	return err
+}
+
+// QueryDeposit 查询用户押金是否在存（开锁建单前置强校验）
+func (c *grpcPaymentClient) QueryDeposit(ctx context.Context, userID int64) (bool, error) {
+	reply, err := c.client.QueryDeposit(ctx, &paymentv1.QueryDepositRequest{UserId: userID})
+	if err != nil {
+		return false, err
+	}
+	return reply.Status == "HELD", nil
+}
+
+// ReleaseDeposit 退还用户押金（订单正常结算后调用）
+func (c *grpcPaymentClient) ReleaseDeposit(ctx context.Context, userID int64, reason string) error {
+	_, err := c.client.ReleaseDeposit(ctx, &paymentv1.ReleaseDepositRequest{
+		UserId: userID,
+		Reason: reason,
+	})
+	return err
+}
+
 // NewActivityClient 连接 activity-service gRPC；addr 为空返回 (nil, cleanup, nil)。
 func NewActivityClient(ctx context.Context, addr string) (biz.ActivityClient, func(), error) {
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -139,14 +178,23 @@ func (c *grpcActivityClient) UseCoupon(ctx context.Context, userCouponID, userID
 	}, nil
 }
 
-func (c *grpcActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent, feeFreeCent int64) (*biz.CardBenefit, error) {
-	reply, err := c.client.ApplyRideCardBenefit(ctx, &activityv1.ApplyRideCardBenefitRequest{
-		UserId:      userID,
-		OrderId:     orderID,
-		Minutes:     minutes,
-		FeeCent:     feeCent,
-		FeeFreeCent: feeFreeCent,
-	})
+func (c *grpcActivityClient) ApplyRideCardBenefit(ctx context.Context, userID, orderID, minutes, feeCent int64, feeParams *biz.RideFeeParams) (*biz.CardBenefit, error) {
+	req := &activityv1.ApplyRideCardBenefitRequest{
+		UserId:  userID,
+		OrderId: orderID,
+		Minutes: minutes,
+		FeeCent: feeCent,
+	}
+	if feeParams != nil {
+		req.FeeParams = &activityv1.RideFeeParams{
+			BaseFeeCent:         feeParams.BaseFeeCent,
+			CapCent:             feeParams.CapCent,
+			BaseDurationMinutes: int32(feeParams.BaseDurationMinute),
+			UnitDurationMinutes: int32(feeParams.UnitDurationMinute),
+			UnitFeeCent:         feeParams.UnitFeeCent,
+		}
+	}
+	reply, err := c.client.ApplyRideCardBenefit(ctx, req)
 	if err != nil {
 		return nil, err
 	}

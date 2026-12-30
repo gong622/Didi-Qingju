@@ -11,6 +11,9 @@ const distanceM = geo.distanceM
 
 // 轨迹上报间隔（秒）
 const UPLOAD_INTERVAL = 15
+// 上报失败时的本地缓存键与条数上限（防 storage 无限增长）
+const PENDING_POINTS_KEY = 'pendingLocationPoints'
+const MAX_PENDING_POINTS = 60
 // 运营区边界提示阈值（米）：剩余余量小于该值时提示调度费风险
 const FENCE_WARN_M = 150
 // 还车点可还半径（米，与后端校验口径一致），地图上以浅绿圈示意
@@ -69,16 +72,42 @@ Page({
     this.orderId = orderId
     this.startTime = startTime
     this.setData({ bikeNo })
+    this.startTimers()
+    this.loadCoupons()
+  },
+
+  onShow() {
+    // 从后台切回时恢复计时与轨迹上报（onLoad 后也会触发，startTimers 内部去重）
+    if (this.orderId && !this.data.finishing) this.startTimers()
+  },
+
+  onHide() {
+    // 切后台暂停定时器，避免后台空转与无意义定位请求
+    this.stopTimers()
+  },
+
+  onUnload() {
+    this.stopTimers()
+    this.flushPendingPoints()
+  },
+
+  startTimers() {
+    this.stopTimers()
     this.tick()
     this.timer = setInterval(() => this.tick(), 1000)
     this.uploader = setInterval(() => this.uploadLocation(), UPLOAD_INTERVAL * 1000)
     this.uploadLocation()
-    this.loadCoupons()
   },
 
-  onUnload() {
-    clearInterval(this.timer)
-    clearInterval(this.uploader)
+  stopTimers() {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
+    if (this.uploader) {
+      clearInterval(this.uploader)
+      this.uploader = null
+    }
   },
 
   tick() {
@@ -195,11 +224,53 @@ Page({
   },
 
   // 周期上报轨迹，同时刷新地图区域的定位/还车点/运营区提示
+  // 上报失败的点缓存到本地，下次成功时补发（弱网下减少骑行轨迹丢失）
   uploadLocation() {
     this.getLocation().then((pos) => {
       if (!pos) return
-      api.location.upload(this.orderId, pos.latitude, pos.longitude).catch(() => {})
       this.refreshRideEnv(pos)
+      const point = {
+        order_id: this.orderId,
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        reported_at: Math.floor(Date.now() / 1000)
+      }
+      api.location.upload(this.orderId, pos.latitude, pos.longitude).then(() => {
+        this.flushPendingPoints()
+      }).catch(() => {
+        this.enqueuePendingPoint(point)
+      })
+    })
+  },
+
+  enqueuePendingPoint(point) {
+    const all = wx.getStorageSync(PENDING_POINTS_KEY) || []
+    const dup = all.some((p) => p.order_id === point.order_id && p.reported_at === point.reported_at)
+    if (dup) return
+    all.push(point)
+    // 超出上限丢弃最旧的点，保证 storage 有界
+    wx.setStorageSync(PENDING_POINTS_KEY, all.slice(-MAX_PENDING_POINTS))
+  },
+
+  removePendingPoint(point) {
+    const all = wx.getStorageSync(PENDING_POINTS_KEY) || []
+    const rest = all.filter((p) => !(
+      p.order_id === point.order_id && p.reported_at === point.reported_at &&
+      p.latitude === point.latitude && p.longitude === point.longitude
+    ))
+    wx.setStorageSync(PENDING_POINTS_KEY, rest)
+  },
+
+  flushPendingPoints() {
+    const all = wx.getStorageSync(PENDING_POINTS_KEY) || []
+    const mine = all.filter((p) => p.order_id === this.orderId)
+    if (!mine.length) return
+    // 串行补发，成功一条移除一条；任一失败则保留剩余等待下一轮
+    let chain = Promise.resolve()
+    mine.forEach((p) => {
+      chain = chain.then(() => api.location.upload(p.order_id, p.latitude, p.longitude)
+        .then(() => this.removePendingPoint(p))
+        .catch(() => {}))
     })
   },
 
@@ -339,12 +410,12 @@ Page({
 
   // 查看当前骑行轨迹
   goTrack() {
-    wx.navigateTo({ url: '/pages/track/track?order_id=' + this.orderId })
+    wx.navigateTo({ url: '/subpkg/track/track?order_id=' + this.orderId })
   },
 
   // 上报车辆故障
   goReport() {
-    wx.navigateTo({ url: '/pages/report/report?bike_no=' + (this.data.bikeNo || '') })
+    wx.navigateTo({ url: '/subpkg/report/report?bike_no=' + (this.data.bikeNo || '') })
   },
 
   // 还车：取位置（失败兜底车辆坐标）→ 先校验还车点，不可还时让用户选择
@@ -391,8 +462,8 @@ Page({
   doFinish(latitude, longitude, force) {
     wx.showLoading({ title: '还车中', mask: true })
     return api.order.finish(this.orderId, latitude, longitude, this.data.selectedCouponId, force).then((order) => {
-      clearInterval(this.timer)
-      clearInterval(this.uploader)
+      this.stopTimers()
+      this.flushPendingPoints()
       wx.removeStorageSync('ridingOrderId')
       wx.removeStorageSync('ridingStartTime')
       wx.removeStorageSync('ridingBikeNo')

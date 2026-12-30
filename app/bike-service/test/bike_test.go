@@ -37,12 +37,34 @@ func (m *memoryBikeRepo) UpdateStatus(ctx context.Context, bikeNo string, status
 	return nil
 }
 
+func (m *memoryBikeRepo) TryLockStatus(ctx context.Context, bikeNo string, fromStatus, toStatus int32) (bool, int32, error) {
+	b, ok := m.bikes[bikeNo]
+	if !ok {
+		return false, -1, errNotFound{}
+	}
+	if b.Status != fromStatus {
+		return false, b.Status, nil
+	}
+	b.Status = toStatus
+	return true, toStatus, nil
+}
+
 func (m *memoryBikeRepo) List(ctx context.Context, offset, limit int) ([]*biz.Bike, int64, error) {
 	out := make([]*biz.Bike, 0)
 	for _, b := range m.bikes {
 		out = append(out, b)
 	}
 	return out, int64(len(out)), nil
+}
+
+func (m *memoryBikeRepo) ListByStatus(ctx context.Context, status int32) ([]*biz.Bike, error) {
+	out := make([]*biz.Bike, 0)
+	for _, b := range m.bikes {
+		if b.Status == status {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 
 func (m *memoryBikeRepo) GeoUpsert(ctx context.Context, bikeNo string, lat, lng float64) error {
@@ -124,15 +146,19 @@ func TestReportLockStatusRejectsRidingWhenIdle(t *testing.T) {
 	}
 }
 
-// fakeOrderClient 内存版 order-service 客户端（MQTT 守卫严格校验用）
+// fakeOrderClient 内存版 order-service 客户端（MQTT 守卫/启动自愈测试用）
 type fakeOrderClient struct {
-	active  bool
-	err     error
-	queries []string
+	active     bool            // 全局兜底答案（activeByNo 未命中时使用）
+	activeByNo map[string]bool // 按车辆编号的答案；nil 表示不启用
+	err        error
+	queries    []string
 }
 
 func (f *fakeOrderClient) HasActiveOrder(ctx context.Context, bikeNo string) (bool, error) {
 	f.queries = append(f.queries, bikeNo)
+	if f.activeByNo != nil {
+		return f.activeByNo[bikeNo], f.err
+	}
 	return f.active, f.err
 }
 
@@ -179,5 +205,85 @@ func TestReportLockStatusWithOrderClient(t *testing.T) {
 	}
 	if b, _ := uc3.Scan(ctx, "BJ001"); b.Status != biz.StatusIdle {
 		t.Fatalf("status = %d, want idle(%d)", b.Status, biz.StatusIdle)
+	}
+}
+
+func TestTryLockStatusAtomicPreventsDoubleOpen(t *testing.T) {
+	repo := &memoryBikeRepo{bikes: map[string]*biz.Bike{}}
+	uc := biz.NewBikeUseCase(repo, newTestLogger())
+	ctx := context.Background()
+	if err := repo.Save(ctx, &biz.Bike{BikeNo: "BJ-LOCK", Status: biz.StatusIdle}); err != nil {
+		t.Fatalf("save bike: %v", err)
+	}
+
+	locked, status, err := uc.TryLock(ctx, "BJ-LOCK", biz.StatusIdle, biz.StatusRiding)
+	if err != nil || !locked || status != biz.StatusRiding {
+		t.Fatalf("first lock = (%v, %d, %v), want (true, 1, nil)", locked, status, err)
+	}
+	locked, status, err = uc.TryLock(ctx, "BJ-LOCK", biz.StatusIdle, biz.StatusRiding)
+	if err != nil || locked || status != biz.StatusRiding {
+		t.Fatalf("second lock = (%v, %d, %v), want (false, 1, nil)", locked, status, err)
+	}
+	if _, _, err := uc.TryLock(ctx, "NOPE", biz.StatusIdle, biz.StatusRiding); err == nil {
+		t.Fatal("lock on unknown bike should fail")
+	}
+}
+
+// 启动自愈：无进行中订单的「骑行中」脏状态车辆复位为空闲；
+// 有订单/查询失败/客户端未配置时不动作（fail-safe）。
+func TestRepairStuckRiding(t *testing.T) {
+	ctx := context.Background()
+	newRepo := func() *memoryBikeRepo {
+		return &memoryBikeRepo{bikes: map[string]*biz.Bike{
+			"BJ-STUCK":  {BikeNo: "BJ-STUCK", Status: biz.StatusRiding},  // 脏状态：无订单
+			"BJ-RIDING": {BikeNo: "BJ-RIDING", Status: biz.StatusRiding}, // 真实骑行中：有订单
+			"BJ-IDLE":   {BikeNo: "BJ-IDLE", Status: biz.StatusIdle},
+		}}
+	}
+	statusOf := func(t *testing.T, repo *memoryBikeRepo, no string) int32 {
+		t.Helper()
+		b, err := repo.FindByNo(ctx, no)
+		if err != nil {
+			t.Fatalf("find %s: %v", no, err)
+		}
+		return b.Status
+	}
+
+	// 无订单脏状态 → 复位空闲；有订单 → 保持骑行中
+	repo := newRepo()
+	uc := biz.NewBikeUseCase(repo, newTestLogger())
+	uc.AttachOrderClient(&fakeOrderClient{activeByNo: map[string]bool{"BJ-RIDING": true}})
+	if err := uc.RepairStuckRiding(ctx); err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	if got := statusOf(t, repo, "BJ-STUCK"); got != biz.StatusIdle {
+		t.Fatalf("BJ-STUCK status = %d, want idle(%d)", got, biz.StatusIdle)
+	}
+	if got := statusOf(t, repo, "BJ-RIDING"); got != biz.StatusRiding {
+		t.Fatalf("BJ-RIDING status = %d, want riding(%d)", got, biz.StatusRiding)
+	}
+	if got := statusOf(t, repo, "BJ-IDLE"); got != biz.StatusIdle {
+		t.Fatalf("BJ-IDLE status = %d, want idle(%d)", got, biz.StatusIdle)
+	}
+
+	// order-service 查询失败：全部保持原状态，返回错误供启动重试
+	repo2 := newRepo()
+	uc2 := biz.NewBikeUseCase(repo2, newTestLogger())
+	uc2.AttachOrderClient(&fakeOrderClient{err: errNotFound{}})
+	if err := uc2.RepairStuckRiding(ctx); err == nil {
+		t.Fatal("repair should return error when order client fails")
+	}
+	if got := statusOf(t, repo2, "BJ-STUCK"); got != biz.StatusRiding {
+		t.Fatalf("BJ-STUCK status = %d, want riding untouched on error", got)
+	}
+
+	// 客户端未配置：跳过自愈，不报错、不改动
+	repo3 := newRepo()
+	uc3 := biz.NewBikeUseCase(repo3, newTestLogger())
+	if err := uc3.RepairStuckRiding(ctx); err != nil {
+		t.Fatalf("repair without order client should skip silently: %v", err)
+	}
+	if got := statusOf(t, repo3, "BJ-STUCK"); got != biz.StatusRiding {
+		t.Fatalf("BJ-STUCK status = %d, want riding untouched when client missing", got)
 	}
 }

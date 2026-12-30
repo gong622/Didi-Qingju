@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
+	"qingju-bike/pkg/configx"
 	"github.com/go-kratos/kratos/v2/log"
 
 	"qingju-bike/app/payment-service/internal/biz"
@@ -32,10 +32,10 @@ func loadConfig() (*conf.Bootstrap, error) {
 	if env == "" {
 		env = "dev"
 	}
-	sources := []config.Source{file.NewSource(flagconf + "/config.yaml")}
+	sources := []config.Source{configx.NewFileSource(flagconf + "/config.yaml")}
 	overlay := fmt.Sprintf("%s/config.%s.yaml", flagconf, env)
 	if _, err := os.Stat(overlay); err == nil {
-		sources = append(sources, file.NewSource(overlay))
+		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
 	defer c.Close()
@@ -45,6 +45,9 @@ func loadConfig() (*conf.Bootstrap, error) {
 	bc := &conf.Bootstrap{}
 	if err := c.Scan(bc); err != nil {
 		return nil, fmt.Errorf("scan config: %w", err)
+	}
+	if err := configx.ValidateProdSecret(bc.Auth.Secret); err != nil {
+		return nil, err
 	}
 	return bc, nil
 }
@@ -91,6 +94,9 @@ func main() {
 	useCase := biz.NewPaymentUseCase(data.NewPaymentRepo(dataLayer), orderClient, activityClient, logger)
 	svc := service.NewPaymentService(useCase)
 
+	// 回调补偿后台服务：已成功未确认的支付单周期性重发业务回调（业务侧幂等，重发安全）
+	compensate := biz.NewCallbackCompensateService(useCase, biz.CallbackSweepOptions{}, logger)
+
 	httpSrv := server.NewHTTPServer(bc.Server, bc.Auth, svc, logger)
 	grpcSrv := server.NewGRPCServer(bc.Server, bc.Auth, svc, logger)
 
@@ -98,7 +104,7 @@ func main() {
 		kratos.Name("payment-service"),
 		kratos.Version("v0.1.0"),
 		kratos.Logger(logger),
-		kratos.Server(httpSrv, grpcSrv),
+		kratos.Server(httpSrv, grpcSrv, compensate),
 	)
 
 	if err := app.Run(); err != nil {

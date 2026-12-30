@@ -9,6 +9,7 @@ import (
 
 	paymentv1 "qingju-bike/api/payment/v1"
 	"qingju-bike/app/activity-service/internal/biz"
+	"qingju-bike/pkg/grpcx"
 )
 
 // NewPaymentClient 连接 payment-service gRPC；addr 为空返回 (nil, cleanup, nil)。
@@ -16,7 +17,7 @@ func NewPaymentClient(ctx context.Context, addr string) (biz.PaymentClient, func
 	if addr == "" {
 		return nil, func() {}, nil
 	}
-	conn, err := kratosgrpc.DialInsecure(ctx, kratosgrpc.WithEndpoint(addr))
+	conn, err := kratosgrpc.DialInsecure(ctx, append([]kratosgrpc.ClientOption{kratosgrpc.WithEndpoint(addr)}, grpcx.DialOptions()...)...)
 	if err != nil {
 		return nil, func() {}, err
 	}

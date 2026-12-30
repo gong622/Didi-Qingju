@@ -14,7 +14,8 @@ qingju-bike/
 │   ├── payment/v1/       # 支付服务
 │   ├── location/v1/      # 定位服务（轨迹上报/查询）
 │   ├── operation/v1/     # 运维服务（检修工单）
-│   └── activity/v1/      # 运营活动服务（优惠券）
+│   ├── activity/v1/      # 运营活动服务（优惠券）
+│   └── ai/v1/            # AI 骑行助手服务（对话 + 工具调用）
 ├── app/                  # 微服务业务实现层（每个服务完全独立）
 │   ├── user-service/     # cmd / internal(conf·biz·data·service·server) / configs / test / Dockerfile
 │   ├── bike-service/
@@ -22,7 +23,8 @@ qingju-bike/
 │   ├── payment-service/
 │   ├── location-service/
 │   ├── operation-service/
-│   └── activity-service/
+│   ├── activity-service/
+│   └── ai-service/       # AI 骑行助手（LLM + Function Calling）
 ├── pkg/                  # 公共基础组件（无业务逻辑）
 │   ├── auth/             # JWT 鉴权与中间件
 │   ├── middleware/       # 通用中间件装配
@@ -98,6 +100,7 @@ curl -X POST http://127.0.0.1:8100/api/v1/auth/login \
 | location-service | 8104 | 9104 | qingju_location |
 | operation-service | 8105 | 9105 | qingju_operation |
 | activity-service | 8106 | 9106 | qingju_activity |
+| ai-service | 8107 | 9107 | qingju_ai |
 
 ## 配置分层
 
@@ -108,6 +111,15 @@ curl -X POST http://127.0.0.1:8100/api/v1/auth/login \
 `miniapp/` 为原生微信小程序骨架：用微信开发者工具导入该目录即可编译预览。HTTP 基址与高德 Key 在 `miniapp/config/env.js` 中配置；请求统一走 `services/request.js`（自动带 token）。页面与后端接口的联调逻辑为占位，待业务迭代填充。
 
 小程序默认通过统一网关访问后端：`baseURL = http://127.0.0.1:8088`（nginx 按路径转发到 user/bike/order/payment/location 各服务，路由规则见 `deploy/docker/nginx/nginx.conf`）。开发者工具需勾选「不校验合法域名」。
+
+## AI 骑行助手（ai-service）
+
+C 端智能客服/骑行助手：小程序「我的 → AI 骑行助手」对话页，后端 `ai-service` 以工具调用（Function Calling）模式经 gRPC 查询各业务服务后组织回答。
+
+- 接口：`POST /api/v1/assistant/chat`（发消息）、`GET /api/v1/assistant/conversations`（会话列表）、`GET /api/v1/assistant/conversations/{id}/messages`（会话消息），均需 JWT。
+- 工具：查订单/订单详情/支付状态、附近车辆、还车点、优惠券（含模板联表）、骑行卡套餐、计费配置、故障报修工单（唯一写操作）；用户身份一律由服务端从 JWT 注入，模型不可指定。
+- LLM 接入：OpenAI 兼容协议（`app/ai-service/configs/config.yaml` 的 `llm` 段填 `base_url`/`api_key`/`model`，如 DeepSeek `https://api.deepseek.com/v1` + `deepseek-chat`）。三者任一为空即视为未接入：接口仍可用，回复走内置 FAQ 兜底（`degraded=true`）。
+- 网关：小程序经 8088 nginx 转发 `/api/v1/assistant` → 8107，该 location 读超时放宽到 60s（LLM 回复较慢）。
 
 ## 服务间 gRPC 通信
 

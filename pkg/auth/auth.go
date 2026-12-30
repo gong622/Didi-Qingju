@@ -120,13 +120,19 @@ func PermissionDeniedErr() error {
 // SkipFunc 判断当前请求是否跳过鉴权（如登录、健康检查）
 type SkipFunc func(ctx context.Context, operation string) bool
 
+// InternalGRPCCall 判断当前请求是否来自服务间 gRPC 内网调用（信任边界内，无登录态）。
+// 用于业务侧区分「内网服务调用」与「外部 HTTP 用户请求」的越权防护放行。
+func InternalGRPCCall(ctx context.Context) bool {
+	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindGRPC {
+		return true
+	}
+	return false
+}
+
 // InternalGRPCSkip 服务间 gRPC 调用跳过 JWT 鉴权（内网信任边界；HTTP 仍需登录）。
 func InternalGRPCSkip() SkipFunc {
 	return func(ctx context.Context, operation string) bool {
-		if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindGRPC {
-			return true
-		}
-		return false
+		return InternalGRPCCall(ctx)
 	}
 }
 

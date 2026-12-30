@@ -1,5 +1,6 @@
 const env = require('../../config/env')
 const api = require('../../services/api')
+const session = require('../../services/session')
 
 Page({
   data: {
@@ -8,7 +9,7 @@ Page({
     userId: '',
     phone: '',
     memberSinceText: '',
-    showDebugLogin: !!env.localTestLogin,
+    showDebugLogin: env.isDebugLoginEnabled(),
     showReg: false,
     regPhone: '',
     regPassword: '',
@@ -16,33 +17,47 @@ Page({
     showNickEdit: false,
     nickInput: '',
     debugPhone: '',
-    debugPassword: ''
+    debugPassword: '',
+    depositText: ''
   },
 
   onShow() {
-    const logged = !!wx.getStorageSync('token')
+    const logged = session.isLoggedIn()
     this.setData({ logged })
     if (logged) {
       this.loadProfile()
+      this.loadDepositStatus()
     } else {
-      this.setData({ nickname: '', userId: '', phone: '', memberSinceText: '' })
+      this.setData({ nickname: '', userId: '', phone: '', memberSinceText: '', depositText: '' })
     }
+  },
+
+  // 押金状态（已缴 99 元 / 未缴纳；订单结算后自动退还）
+  loadDepositStatus() {
+    api.payment.depositStatus().then((d) => {
+      const depositText = d.status === 'HELD' ? '已缴纳 ¥99.00（结算后自动退还）' : '未缴纳'
+      this.setData({ depositText })
+    }).catch(() => {
+      wx.showToast({ title: '押金状态加载失败', icon: 'none' })
+    })
   },
 
   // 拉取用户资料（昵称 / 手机号 / 注册时间）
   loadProfile() {
-    const userId = wx.getStorageSync('userId')
+    const userId = session.getUserId()
     if (!userId) return
     api.user.get(userId).then((u) => {
       const nickname = u.nickname || ''
-      wx.setStorageSync('nickname', nickname)
+      session.updateNickname(nickname)
       this.setData({
         nickname,
         userId: u.user_id || userId,
         phone: this.maskPhone(u.phone),
         memberSinceText: this.formatTime(u.created_at)
       })
-    }).catch(() => {})
+    }).catch(() => {
+      wx.showToast({ title: '用户资料加载失败', icon: 'none' })
+    })
   },
 
   maskPhone(phone) {
@@ -65,12 +80,12 @@ Page({
       wx.showToast({ title: '昵称不能为空', icon: 'none' })
       return
     }
-    const userId = wx.getStorageSync('userId')
+    const userId = session.getUserId()
     wx.showLoading({ title: '保存中', mask: true })
     api.user.update(userId, { nickname }).then(() => {
       wx.hideLoading()
       wx.showToast({ title: '已保存', icon: 'success' })
-      wx.setStorageSync('nickname', nickname)
+      session.updateNickname(nickname)
       this.setData({ nickname, showNickEdit: false })
     }).catch(() => {
       wx.hideLoading()
@@ -161,19 +176,15 @@ Page({
   },
 
   saveLogin(reply) {
-    wx.setStorageSync('token', reply.token)
-    wx.setStorageSync('userId', reply.user_id)
-    wx.setStorageSync('nickname', reply.nickname)
+    session.saveLogin(reply)
     wx.hideLoading()
     wx.showToast({ title: '登录成功', icon: 'success' })
-    this.setData({ logged: true, nickname: reply.nickname, userId: reply.user_id })
+    this.setData({ logged: session.isLoggedIn(), nickname: session.getNickname(), userId: session.getUserId() })
     this.loadProfile()
   },
 
   onLogout() {
-    wx.removeStorageSync('token')
-    wx.removeStorageSync('userId')
-    wx.removeStorageSync('nickname')
+    session.logout()
     this.setData({
       logged: false,
       nickname: '',
@@ -187,7 +198,7 @@ Page({
 
   // --- 菜单入口 ---
   goCoupons() {
-    wx.navigateTo({ url: '/pages/coupon/coupon' })
+    wx.navigateTo({ url: '/subpkg/coupon/coupon' })
   },
 
   goRideCard() {
@@ -196,12 +207,16 @@ Page({
   },
 
   goReport() {
-    wx.navigateTo({ url: '/pages/report/report' })
+    wx.navigateTo({ url: '/subpkg/report/report' })
+  },
+
+  goAssistant() {
+    wx.navigateTo({ url: '/subpkg/assistant/assistant' })
   },
 
   goOrders() {
     // 订单页已移出 tabBar，改用普通页面跳转
-    wx.navigateTo({ url: '/pages/order/order' })
+    wx.navigateTo({ url: '/subpkg/order/order' })
   },
 
   formatTime(unix) {

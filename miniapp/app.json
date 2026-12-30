@@ -4,12 +4,20 @@
     "pages/riding/riding",
     "pages/settle/settle",
     "pages/scan/scan",
-    "pages/order/order",
     "pages/me/me",
-    "pages/track/track",
-    "pages/report/report",
-    "pages/coupon/coupon",
     "pages/ride-card/ride-card"
+  ],
+  "subPackages": [
+    {
+      "root": "subpkg",
+      "pages": [
+        "order/order",
+        "track/track",
+        "report/report",
+        "coupon/coupon",
+        "assistant/assistant"
+      ]
+    }
   ],
   "window": {
     "backgroundTextStyle": "light",

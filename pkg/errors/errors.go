@@ -30,9 +30,11 @@ const (
 	ReasonOrderNotFound   = "ORDER_NOT_FOUND"
 	ReasonOrderStateBad   = "ORDER_STATE_INVALID"
 	ReasonPaymentFailed   = "PAYMENT_FAILED"
+	ReasonDepositRequired = "DEPOSIT_REQUIRED"
 	ReasonCouponExpired   = "COUPON_EXPIRED"
 	ReasonOutOfFence      = "OUT_OF_SERVICE_FENCE"
 	ReasonTokenInvalid    = "TOKEN_INVALID"
+	ReasonAiUnavailable   = "AI_UNAVAILABLE"
 )
 
 // 错误码 → 默认消息
@@ -46,9 +48,11 @@ var reasonMessages = map[string]string{
 	ReasonOrderNotFound:   "订单不存在",
 	ReasonOrderStateBad:   "订单状态不允许该操作",
 	ReasonPaymentFailed:   "支付失败",
+	ReasonDepositRequired: "请先缴纳押金后再骑行",
 	ReasonCouponExpired:   "优惠券已过期",
 	ReasonOutOfFence:      "超出运营区域",
 	ReasonTokenInvalid:    "登录凭证无效",
+	ReasonAiUnavailable:   "骑行助手暂不可用",
 }
 
 func newf(code int, reason, format string, args ...interface{}) *errors.Error {
@@ -101,6 +105,11 @@ func PaymentFailed(format string, args ...interface{}) *errors.Error {
 	return newf(CodeInternalServerError, ReasonPaymentFailed, format, args...)
 }
 
+// DepositRequired 未缴纳押金（开锁建单前置校验失败）
+func DepositRequired(format string, args ...interface{}) *errors.Error {
+	return newf(CodeForbidden, ReasonDepositRequired, format, args...)
+}
+
 // --- 营销域 ---
 
 func CouponExpired(format string, args ...interface{}) *errors.Error {
@@ -108,6 +117,10 @@ func CouponExpired(format string, args ...interface{}) *errors.Error {
 }
 
 // --- 通用 ---
+
+func AiUnavailable(format string, args ...interface{}) *errors.Error {
+	return newf(CodeInternalServerError, ReasonAiUnavailable, format, args...)
+}
 
 func TokenInvalid(format string, args ...interface{}) *errors.Error {
 	return newf(CodeUnauthorized, ReasonTokenInvalid, format, args...)

@@ -1,4 +1,5 @@
 // 用车流程共享逻辑：二维码解析 + 开锁下单（首页 / 扫码页共用）
+const session = require('./session')
 const env = require('../config/env')
 const api = require('./api')
 
@@ -35,7 +36,7 @@ function parseBikeNo(raw) {
 
 // 登录拦截：未登录弹窗引导到「我的」页
 function requireLogin() {
-  if (wx.getStorageSync('token')) return true
+  if (session.isLoggedIn()) return true
   wx.showModal({
     title: '请先登录',
     content: '到「我的」页登录后再用车',

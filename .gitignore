@@ -47,5 +47,8 @@ logs/
 .codebuddy/
 miniapp/project.private.config.json
 
+# 本地私密配置（LLM api_key 等），不入库；无此文件时 ai-service 自动降级 FAQ 兜底
+app/ai-service/configs/config.dev.yaml
+
 # 本地任务记录（功能学习记录 / 任务进度记录，不入库）
 .notes/

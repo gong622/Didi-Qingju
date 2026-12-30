@@ -45,8 +45,11 @@ func toUserCouponPB(uc *biz.UserCoupon) *v1.UserCoupon {
 	}
 }
 
-// CreateCoupon 创建优惠券
+// CreateCoupon 创建优惠券（运营侧，仅 admin；防任意用户无限发券）
 func (s *ActivityService) CreateCoupon(ctx context.Context, req *v1.CreateCouponRequest) (*v1.Coupon, error) {
+	if !pkgauth.IsAdmin(ctx) {
+		return nil, pkgauth.PermissionDeniedErr()
+	}
 	c, err := s.uc.CreateCoupon(ctx, req.Title, req.AmountCent, req.ThresholdCent, req.ValidDays, req.Stock)
 	if err != nil {
 		return nil, err
@@ -217,7 +220,7 @@ func (s *ActivityService) ConfirmCardPaid(ctx context.Context, req *v1.ConfirmCa
 
 // ApplyRideCardBenefit 结算时应用骑行卡权益（order-service 经 gRPC 调用）
 func (s *ActivityService) ApplyRideCardBenefit(ctx context.Context, req *v1.ApplyRideCardBenefitRequest) (*v1.ApplyRideCardBenefitReply, error) {
-	benefit, err := s.rideUC.ApplyBenefit(ctx, req.UserId, req.OrderId, req.Minutes, req.FeeCent, req.FeeFreeCent)
+	benefit, err := s.rideUC.ApplyBenefit(ctx, req.UserId, req.OrderId, req.Minutes, req.FeeCent, buildFeeAt(req))
 	if err != nil {
 		return nil, err
 	}
@@ -227,4 +230,60 @@ func (s *ActivityService) ApplyRideCardBenefit(ctx context.Context, req *v1.Appl
 		CardTitle:      benefit.CardTitle,
 		DiscountCent:   benefit.DiscountCent,
 	}, nil
+}
+
+// buildFeeAt 由请求构造计费函数：优先用订单档位计费参数（activity 按卡 free_minutes
+// 自行计算免费节点费用），缺省回落到旧版调用方传入的 fee_free_cent（全档恒定）。
+func buildFeeAt(req *v1.ApplyRideCardBenefitRequest) func(int64) int64 {
+	if p := req.FeeParams; p != nil && p.BaseDurationMinutes > 0 && p.UnitDurationMinutes > 0 {
+		baseMinutes, unitMinutes := int64(p.BaseDurationMinutes), int64(p.UnitDurationMinutes)
+		return func(m int64) int64 {
+			if m <= baseMinutes {
+				return p.BaseFeeCent
+			}
+			extra := m - baseMinutes
+			units := (extra + unitMinutes - 1) / unitMinutes
+			fee := p.BaseFeeCent + units*p.UnitFeeCent
+			if fee > p.CapCent {
+				fee = p.CapCent
+			}
+			return fee
+		}
+	}
+	return func(int64) int64 { return req.FeeFreeCent }
+}
+
+// CreateRideCardProduct 创建骑行卡套餐（运营管理，仅 admin）
+func (s *ActivityService) CreateRideCardProduct(ctx context.Context, req *v1.CreateRideCardProductRequest) (*v1.RideCardProduct, error) {
+	if !pkgauth.IsAdmin(ctx) {
+		return nil, pkgauth.PermissionDeniedErr()
+	}
+	p, err := s.rideUC.CreateProduct(ctx, &biz.RideCardProduct{
+		Code:                req.Code,
+		Title:               req.Title,
+		PriceCent:           req.PriceCent,
+		OriginalPriceCent:   req.OriginalPriceCent,
+		ValidDays:           req.ValidDays,
+		RideCount:           req.RideCount,
+		FreeMinutes:         req.FreeMinutes,
+		OvertimeDiscountPct: req.OvertimeDiscountPct,
+		Description:         req.Description,
+		Tag:                 req.Tag,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toRideCardProductPB(p), nil
+}
+
+// SetRideCardProductStatus 套餐上/下架（运营管理，仅 admin）
+func (s *ActivityService) SetRideCardProductStatus(ctx context.Context, req *v1.SetRideCardProductStatusRequest) (*v1.RideCardProduct, error) {
+	if !pkgauth.IsAdmin(ctx) {
+		return nil, pkgauth.PermissionDeniedErr()
+	}
+	p, err := s.rideUC.SetProductStatus(ctx, req.ProductId, req.Status)
+	if err != nil {
+		return nil, err
+	}
+	return toRideCardProductPB(p), nil
 }

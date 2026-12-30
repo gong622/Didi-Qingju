@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
+	"qingju-bike/pkg/configx"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/transport"
 
@@ -33,10 +34,10 @@ func loadConfig() (*conf.Bootstrap, error) {
 	if env == "" {
 		env = "dev"
 	}
-	sources := []config.Source{file.NewSource(flagconf + "/config.yaml")}
+	sources := []config.Source{configx.NewFileSource(flagconf + "/config.yaml")}
 	overlay := fmt.Sprintf("%s/config.%s.yaml", flagconf, env)
 	if _, err := os.Stat(overlay); err == nil {
-		sources = append(sources, file.NewSource(overlay))
+		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
 	defer c.Close()
@@ -46,6 +47,9 @@ func loadConfig() (*conf.Bootstrap, error) {
 	bc := &conf.Bootstrap{}
 	if err := c.Scan(bc); err != nil {
 		return nil, fmt.Errorf("scan config: %w", err)
+	}
+	if err := configx.ValidateProdSecret(bc.Auth.Secret); err != nil {
+		return nil, err
 	}
 	return bc, nil
 }
@@ -88,6 +92,19 @@ func main() {
 	if orderClient != nil {
 		useCase.AttachOrderClient(orderClient)
 	}
+
+	// 启动自愈：复位「骑行中但无进行中订单」的脏状态车辆；异步+有限重试（order-service 可能晚于本服务就绪）
+	go func() {
+		repairLog := log.NewHelper(log.With(logger, "module", "startup-repair"))
+		for attempt := 1; attempt <= 5; attempt++ {
+			if err := useCase.RepairStuckRiding(ctx); err == nil {
+				return
+			} else {
+				repairLog.Warnf("repair stuck riding attempt %d failed: %v", attempt, err)
+			}
+			time.Sleep(3 * time.Second)
+		}
+	}()
 
 	svc := service.NewBikeService(useCase, opUseCase)
 

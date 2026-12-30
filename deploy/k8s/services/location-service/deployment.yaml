@@ -1,0 +1,81 @@
+# location-service-service 部署模板（依据 deploy/k8s/services/user-service/deployment.yaml 生成）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: location-service
+  namespace: qingju
+  labels:
+    app: location-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: location-service
+  template:
+    metadata:
+      labels:
+        app: location-service
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: location-service
+          image: registry.example.com/qingju/location-service:v0.1.0  # 替换为真实镜像
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8104  # HTTP
+            - containerPort: 9104  # gRPC
+          envFrom:
+            - configMapRef:
+                name: qingju-common-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: JWT_SECRET
+            - name: MYSQL_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: MYSQL_DSN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8104
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8104
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: location-service
+  namespace: qingju
+spec:
+  selector:
+    app: location-service
+  ports:
+    - name: http
+      port: 8104
+      targetPort: 8104
+    - name: grpc
+      port: 9104
+      targetPort: 9104

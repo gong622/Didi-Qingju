@@ -26,6 +26,10 @@ auth:
   expire_seconds: 86400
   issuer: "qingju-bike"
 
+# 服务间 gRPC 依赖（归属校验用；order_addr 为空时自动降级为不校验）
+clients:
+  order_addr: "127.0.0.1:9102"
+
 # 轨迹削峰 Kafka（弱依赖；enable=false 时 Upload 直连进程内批量写入器）
 kafka:
   enable: false

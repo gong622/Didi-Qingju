@@ -3,6 +3,8 @@ package redis
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -64,7 +66,10 @@ type Lock struct {
 
 // AcquireLock 获取锁；获取失败返回 nil, nil。
 func AcquireLock(ctx context.Context, cli *redis.Client, key string, expire time.Duration) (*Lock, error) {
-	value := fmt.Sprintf("%d", time.Now().UnixNano())
+	value, err := randomLockValue()
+	if err != nil {
+		return nil, err
+	}
 	ok, err := cli.SetNX(ctx, key, value, expire).Result()
 	if err != nil {
 		return nil, err
@@ -75,10 +80,23 @@ func AcquireLock(ctx context.Context, cli *redis.Client, key string, expire time
 	return &Lock{cli: cli, key: key, value: value, expire: expire}, nil
 }
 
-// Release 安全释放锁
+// randomLockValue 生成随机锁值（避免使用可预测的时间戳，防止跨持有者误释放）
+func randomLockValue() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("gen lock value: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// Release 安全释放锁；仅当锁仍属于当前持有者时删除。
+// 成功后句柄置为已释放状态，重复 Release 直接返回 ErrLockNotHeld。
 func (l *Lock) Release(ctx context.Context) error {
 	if l == nil {
 		return nil
+	}
+	if l.value == "" {
+		return ErrLockNotHeld
 	}
 	n, err := l.cli.Eval(ctx, unlockScript, []string{l.key}, l.value).Result()
 	if err != nil {
@@ -87,7 +105,8 @@ func (l *Lock) Release(ctx context.Context) error {
 	if n == int64(0) {
 		return ErrLockNotHeld
 	}
-	l = nil
+	// 释放后清空句柄字段：防止持锁者误用已释放的锁做二次操作
+	l.key, l.value = "", ""
 	return nil
 }
 

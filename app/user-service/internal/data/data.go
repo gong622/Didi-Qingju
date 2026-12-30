@@ -4,6 +4,8 @@ package data
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -58,8 +60,11 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	if err := db.AutoMigrate(&UserPO{}); err != nil {
 		return nil, func() {}, fmt.Errorf("auto migrate users: %w", err)
 	}
-	if err := seedAdminUser(db, logHelper); err != nil {
-		return nil, func() {}, fmt.Errorf("seed admin user: %w", err)
+	// 演示管理员仅允许非生产环境自动播种，防止生产库出现弱口令管理员
+	if !strings.EqualFold(os.Getenv("APP_ENV"), "prod") {
+		if err := seedAdminUser(db, logHelper); err != nil {
+			return nil, func() {}, fmt.Errorf("seed admin user: %w", err)
+		}
 	}
 	cleanup := func() {
 		if sqlDB, err := db.DB(); err == nil {

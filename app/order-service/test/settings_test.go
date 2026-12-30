@@ -117,3 +117,49 @@ func timeAt(date string) time.Time {
 
 // 确认生成的 proto 类型可用（编译期校验，避免管理 RPC 字段漏生成）
 var _ = v1.OrderConfig{}
+
+// 计费参数配置化：下发后 CalculateFee/最低收费立即按新快照生效，非法快照整体拒绝
+func TestFeePlanHotUpdate(t *testing.T) {
+	repo := &memorySettingsRepo{data: map[string]string{}}
+	uc := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(repo)
+	ctx := adminCtx()
+	start := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC) // 周一（工作日档）
+
+	// 默认快照：1.5 元起步 + 每 15 分钟 1 元 → 45 分钟 = 150 + 100 = 250
+	if got := biz.CalculateFee(start, 45); got != 250 {
+		t.Fatalf("default fee = %d, want 250", got)
+	}
+
+	// 下发新参数：起步 2 元、每 15 分钟 1.2 元 → 45 分钟 = 200 + 120 = 320
+	plan := biz.DefaultFeePlan()
+	plan.WeekdayBaseFeeCent = 200
+	plan.UnitFeeCent = 120
+	if _, err := uc.SetFeePlan(ctx, plan); err != nil {
+		t.Fatalf("set fee plan: %v", err)
+	}
+	if got := biz.CalculateFee(start, 45); got != 320 {
+		t.Fatalf("fee after hot update = %d, want 320", got)
+	}
+
+	// 重启加载语义：InitSettings 从仓储读回并应用
+	uc2 := biz.NewOrderUseCase(&memoryOrderRepo{orders: map[int64]*biz.Order{}}, nil, nil, nil, newTestLogger()).
+		AttachSettings(repo)
+	if err := uc2.InitSettings(context.Background()); err != nil {
+		t.Fatalf("init settings: %v", err)
+	}
+	if got := biz.CalculateFee(start, 45); got != 320 {
+		t.Fatalf("fee after reload = %d, want 320", got)
+	}
+
+	// 非法快照（cap < base）整体拒绝，旧快照保持生效
+	bad := biz.DefaultFeePlan()
+	bad.WeekdayBaseFeeCent = 9999
+	bad.WeekdayCapCent = 100
+	if err := biz.SetFeePlanSnapshot(bad); err == nil {
+		t.Fatal("expected invalid fee plan to be rejected")
+	}
+	if got := biz.CalculateFee(start, 45); got != 320 {
+		t.Fatalf("fee should stay 320 after rejected plan, got %d", got)
+	}
+}

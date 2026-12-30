@@ -1,0 +1,6 @@
+<view class="skeleton">
+  <view class="sk-row" wx:for="{{rows}}" wx:key="*this">
+    <view class="sk-bar sk-title"></view>
+    <view class="sk-bar sk-sub"></view>
+  </view>
+</view>

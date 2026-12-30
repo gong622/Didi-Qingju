@@ -7,6 +7,7 @@ import (
 	common "qingju-bike/api/common/v1"
 	v1 "qingju-bike/api/order/v1"
 	"qingju-bike/app/order-service/internal/biz"
+	"qingju-bike/pkg/errors"
 	pkgauth "qingju-bike/pkg/auth"
 )
 
@@ -53,9 +54,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 	return toOrderPB(o), nil
 }
 
-// GetOrder 查询订单
+// GetOrder 查询订单（用户 ID 优先取 JWT，兼容内部 gRPC 调用传入）
 func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.Order, error) {
-	o, err := s.uc.Get(ctx, req.OrderId, pkgauth.UserID(ctx))
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	o, err := s.uc.Get(ctx, req.OrderId, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +123,12 @@ func (s *OrderService) ListUserOrders(ctx context.Context, req *v1.ListUserOrder
 			pageSize = req.Page.PageSize
 		}
 	}
-	orders, total, err := s.uc.ListByUser(ctx, pkgauth.UserID(ctx), int(pageNum), int(pageSize))
+	// 用户 ID 优先取 JWT，兼容内部 gRPC 调用传入（如 ai-service 工具查询）
+	userID := pkgauth.UserID(ctx)
+	if userID == 0 {
+		userID = req.UserId
+	}
+	orders, total, err := s.uc.ListByUser(ctx, userID, int(pageNum), int(pageSize))
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +151,20 @@ func toConfigPB(cfg *biz.OperationSettings) *v1.OrderConfig {
 	return &v1.OrderConfig{
 		HolidayDates:      cfg.HolidayDates,
 		ForceReturnFeeCent: cfg.ForceReturnFeeCent,
+		FeePlan:           toFeePlanPB(cfg.FeePlan),
+	}
+}
+
+func toFeePlanPB(p biz.FeePlan) *v1.FeePlan {
+	return &v1.FeePlan{
+		WeekdayBaseFeeCent:  p.WeekdayBaseFeeCent,
+		WeekdayCapCent:      p.WeekdayCapCent,
+		HolidayBaseFeeCent:  p.HolidayBaseFeeCent,
+		HolidayCapCent:      p.HolidayCapCent,
+		BaseDurationMinutes: int32(p.BaseDurationMinute),
+		UnitDurationMinutes: int32(p.UnitDurationMinute),
+		UnitFeeCent:         p.UnitFeeCent,
+		MinChargeCent:       p.MinChargeCent,
 	}
 }
 
@@ -165,6 +189,28 @@ func (s *OrderService) SetHolidayDates(ctx context.Context, req *v1.SetHolidayDa
 // SetForceReturnFee 配置强制还车挪车费（admin）
 func (s *OrderService) SetForceReturnFee(ctx context.Context, req *v1.SetForceReturnFeeRequest) (*v1.OrderConfig, error) {
 	cfg, err := s.uc.SetForceReturnFee(ctx, req.FeeCent)
+	if err != nil {
+		return nil, err
+	}
+	return toConfigPB(cfg), nil
+}
+
+// SetFeePlan 配置计费参数（admin）
+func (s *OrderService) SetFeePlan(ctx context.Context, req *v1.SetFeePlanRequest) (*v1.OrderConfig, error) {
+	if req.FeePlan == nil {
+		return nil, errors.BadRequest("fee_plan is required")
+	}
+	plan := biz.FeePlan{
+		WeekdayBaseFeeCent: req.FeePlan.WeekdayBaseFeeCent,
+		WeekdayCapCent:     req.FeePlan.WeekdayCapCent,
+		HolidayBaseFeeCent: req.FeePlan.HolidayBaseFeeCent,
+		HolidayCapCent:     req.FeePlan.HolidayCapCent,
+		BaseDurationMinute: int64(req.FeePlan.BaseDurationMinutes),
+		UnitDurationMinute: int64(req.FeePlan.UnitDurationMinutes),
+		UnitFeeCent:        req.FeePlan.UnitFeeCent,
+		MinChargeCent:      req.FeePlan.MinChargeCent,
+	}
+	cfg, err := s.uc.SetFeePlan(ctx, plan)
 	if err != nil {
 		return nil, err
 	}

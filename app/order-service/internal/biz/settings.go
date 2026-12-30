@@ -13,14 +13,16 @@ import (
 
 // operation_settings 表的配置键
 const (
-	SettingsKeyHolidayDates    = "holiday_dates"     // JSON 数组，CST 日期 YYYY-MM-DD
-	SettingsKeyForceReturnFee  = "force_return_fee_cent" // 十进制整数（分）
+	SettingsKeyHolidayDates   = "holiday_dates"         // JSON 数组，CST 日期 YYYY-MM-DD
+	SettingsKeyForceReturnFee = "force_return_fee_cent" // 十进制整数（分）
+	SettingsKeyFeePlan        = "fee_plan"              // JSON 计费参数（FeePlan）
 )
 
 // OperationSettings 运营配置快照
 type OperationSettings struct {
 	HolidayDates       []string // 法定节假日（YYYY-MM-DD）
 	ForceReturnFeeCent int64    // 强制还车挪车费（分）
+	FeePlan            FeePlan  // 计费参数（缺省用内置默认）
 }
 
 // SettingsRepo 运营配置仓储（可选依赖：main 装配后经 AttachSettings 注入；nil 时仅内存态可用）
@@ -46,8 +48,8 @@ func (uc *OrderUseCase) InitSettings(ctx context.Context) error {
 	}
 	s := parseSettings(raw)
 	applySettings(s)
-	uc.log.WithContext(ctx).Infof("operation settings loaded: holidays=%d force_fee_cent=%d",
-		len(s.HolidayDates), s.ForceReturnFeeCent)
+	uc.log.WithContext(ctx).Infof("operation settings loaded: holidays=%d force_fee_cent=%d fee_plan(weekday_base=%d unit=%d/%dmin min_charge=%d)",
+		len(s.HolidayDates), s.ForceReturnFeeCent, s.FeePlan.WeekdayBaseFeeCent, s.FeePlan.UnitFeeCent, s.FeePlan.UnitDurationMinute, s.FeePlan.MinChargeCent)
 	return nil
 }
 
@@ -98,6 +100,20 @@ func (uc *OrderUseCase) SetForceReturnFee(ctx context.Context, feeCent int64) (*
 	return uc.currentSettings(ctx)
 }
 
+// SetFeePlan 下发计费参数（admin）：持久化并热更新内存
+func (uc *OrderUseCase) SetFeePlan(ctx context.Context, plan FeePlan) (*OperationSettings, error) {
+	if !auth.IsAdmin(ctx) {
+		return nil, auth.PermissionDeniedErr()
+	}
+	if err := SetFeePlanSnapshot(plan); err != nil {
+		return nil, err
+	}
+	if err := uc.saveSetting(ctx, SettingsKeyFeePlan, mustJSON(plan)); err != nil {
+		return nil, err
+	}
+	return uc.currentSettings(ctx)
+}
+
 // saveSetting 落库（仓储未注入时仅内存态，骨架期单服务联调允许）
 func (uc *OrderUseCase) saveSetting(ctx context.Context, key, value string) error {
 	if uc.settings == nil {
@@ -123,7 +139,7 @@ func (uc *OrderUseCase) currentSettings(ctx context.Context) (*OperationSettings
 
 // defaultSettings 默认配置（与骨架期硬编码行为一致）
 func defaultSettings() *OperationSettings {
-	return &OperationSettings{HolidayDates: []string{}, ForceReturnFeeCent: ForceReturnFeeCent}
+	return &OperationSettings{HolidayDates: []string{}, ForceReturnFeeCent: ForceReturnFeeCent, FeePlan: DefaultFeePlan()}
 }
 
 // parseSettings 从 key/value 原始数据解析配置，缺省项回落默认值
@@ -140,6 +156,12 @@ func parseSettings(raw map[string]string) *OperationSettings {
 			s.HolidayDates = dates
 		}
 	}
+	if v, ok := raw[SettingsKeyFeePlan]; ok && v != "" {
+		var plan FeePlan
+		if err := json.Unmarshal([]byte(v), &plan); err == nil {
+			s.FeePlan = plan
+		}
+	}
 	return s
 }
 
@@ -147,6 +169,11 @@ func parseSettings(raw map[string]string) *OperationSettings {
 func applySettings(s *OperationSettings) {
 	SetHolidayDates(s.HolidayDates)
 	SetForceReturnFeeCent(s.ForceReturnFeeCent)
+	// 快照非法字段整体拒绝，保持旧值；启动期配置脏数据不应阻断服务
+	if err := SetFeePlanSnapshot(s.FeePlan); err != nil {
+		// 上层 logger 不可达，仅保留默认值并忽略（正常路径由 InitSettings 日志暴露）
+		_ = err
+	}
 }
 
 func mustJSON(v interface{}) string {

@@ -1,4 +1,5 @@
 // 骑行卡页：我的卡 + 套餐购买（mock 两段式支付）
+const session = require('../../services/session')
 const api = require('../../services/api')
 
 const CARD_STATUS = ['生效中', '次数用尽', '已过期']
@@ -15,7 +16,7 @@ Page({
   },
 
   onShow() {
-    const logged = !!wx.getStorageSync('token')
+    const logged = session.isLoggedIn()
     this.setData({ logged })
     if (logged) this.reload()
   },

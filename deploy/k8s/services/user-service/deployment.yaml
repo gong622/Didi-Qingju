@@ -16,15 +16,34 @@ spec:
       labels:
         app: user-service
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: user-service
           image: registry.example.com/qingju/user-service:v0.1.0  # 替换为真实镜像
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8100  # HTTP
             - containerPort: 9100  # gRPC
           envFrom:
             - configMapRef:
                 name: qingju-common-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: JWT_SECRET
+            - name: MYSQL_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qingju-secrets
+                  key: MYSQL_DSN
           resources:
             requests:
               cpu: 100m

@@ -21,7 +21,7 @@ func seedAdminUser(db *gorm.DB, logHelper *log.Helper) error {
 	if count > 0 {
 		return nil
 	}
-	salt, err := utils.RandomToken(8)
+	salt, err := utils.RandomToken(16)
 	if err != nil {
 		return err
 	}

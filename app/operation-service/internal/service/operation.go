@@ -45,7 +45,9 @@ func (s *OperationService) CreateWorkOrder(ctx context.Context, req *v1.CreateWo
 	return toWorkOrderPB(w), nil
 }
 
-// ListWorkOrders 工单列表
+// ListWorkOrders 工单列表。
+// 越权防护：非管理员强制按登录用户过滤 reporter_id，只能看到本人工单（忽略请求参数中的 reporter_id）；
+// 管理员与服务间 gRPC 内网调用（无登录态）保持原行为。
 func (s *OperationService) ListWorkOrders(ctx context.Context, req *v1.ListWorkOrdersRequest) (*v1.ListWorkOrdersReply, error) {
 	pageNum, pageSize := int32(1), int32(20)
 	if req.Page != nil {
@@ -56,7 +58,11 @@ func (s *OperationService) ListWorkOrders(ctx context.Context, req *v1.ListWorkO
 			pageSize = req.Page.PageSize
 		}
 	}
-	orders, total, err := s.uc.List(ctx, req.Status, req.ReporterId, int(pageNum), int(pageSize))
+	reporterID := req.ReporterId
+	if !pkgauth.IsAdmin(ctx) && !pkgauth.InternalGRPCCall(ctx) {
+		reporterID = pkgauth.UserID(ctx)
+	}
+	orders, total, err := s.uc.List(ctx, req.Status, reporterID, int(pageNum), int(pageSize))
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,6 @@
-// 青桔单车小程序全局入口（骨架占位）
+// 青桔单车小程序全局入口
+const session = require('./services/session')
+
 App({
   globalData: {
     token: '',
@@ -6,10 +8,7 @@ App({
   },
 
   onLaunch() {
-    // 启动时从本地缓存恢复登录态
-    const token = wx.getStorageSync('token')
-    if (token) {
-      this.globalData.token = token
-    }
+    // 统一由 session 模块从本地缓存恢复登录态并同步 globalData
+    session.syncAppGlobal()
   }
 })
