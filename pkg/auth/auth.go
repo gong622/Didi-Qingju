@@ -136,6 +136,25 @@ func InternalGRPCSkip() SkipFunc {
 	}
 }
 
+// MetadataInternalToken 服务间 gRPC 内部凭证的 metadata/header key
+const MetadataInternalToken = "x-internal-token"
+
+// InternalGRPCSkipWithToken 服务间 gRPC 鉴权跳过 + 内部凭证校验：
+// token 非空时，gRPC 请求必须携带匹配的 x-internal-token 才放行（防外部直连 gRPC 冒充内网调用）；
+// token 为空时保持旧信任模式（同机内网 gRPC 直连放行），便于单服务联调平滑过渡。
+func InternalGRPCSkipWithToken(token string) SkipFunc {
+	return func(ctx context.Context, operation string) bool {
+		tr, ok := transport.FromServerContext(ctx)
+		if !ok || tr.Kind() != transport.KindGRPC {
+			return false
+		}
+		if token == "" {
+			return true
+		}
+		return tr.RequestHeader().Get(MetadataInternalToken) == token
+	}
+}
+
 // CombineSkip 任一 skip 命中即跳过鉴权。
 func CombineSkip(skips ...SkipFunc) SkipFunc {
 	return func(ctx context.Context, operation string) bool {

@@ -111,20 +111,39 @@ type ActivityClient interface {
 
 // PaymentUseCase 支付用例
 type PaymentUseCase struct {
-	repo     PaymentRepo
-	order    OrderClient    // 可为 nil（弱依赖）
-	activity ActivityClient // 可为 nil（弱依赖）
-	log      *log.Helper
+	repo      PaymentRepo
+	order     OrderClient    // 可为 nil（弱依赖）
+	activity  ActivityClient // 可为 nil（弱依赖）
+	providers map[string]PaymentProvider
+	log       *log.Helper
 }
 
-// NewPaymentUseCase 构造用例
-func NewPaymentUseCase(repo PaymentRepo, order OrderClient, activity ActivityClient, logger log.Logger) *PaymentUseCase {
-	return &PaymentUseCase{
-		repo:     repo,
-		order:    order,
-		activity: activity,
-		log:      log.NewHelper(log.With(logger, "module", "biz/payment")),
+// NewPaymentUseCase 构造用例；providers 为已注册渠道适配器（可空，仅剩 mock 兜底语义）
+func NewPaymentUseCase(repo PaymentRepo, order OrderClient, activity ActivityClient, logger log.Logger, providers ...PaymentProvider) *PaymentUseCase {
+	reg := make(map[string]PaymentProvider, len(providers)+1)
+	for _, p := range providers {
+		if p != nil {
+			reg[p.Channel()] = p
+		}
 	}
+	if _, ok := reg[ChannelMock]; !ok {
+		reg[ChannelMock] = legacyMockProvider{}
+	}
+	return &PaymentUseCase{
+		repo:      repo,
+		order:     order,
+		activity:  activity,
+		providers: reg,
+		log:       log.NewHelper(log.With(logger, "module", "biz/payment")),
+	}
+}
+
+// providerFor 按渠道取适配器；未注册渠道回退 mock（兼容历史数据与未接入渠道）
+func (uc *PaymentUseCase) providerFor(channel string) PaymentProvider {
+	if p, ok := uc.providers[channel]; ok {
+		return p
+	}
+	return uc.providers[ChannelMock]
 }
 
 // Create 创建支付单，返回支付参数（渠道拉起参数）。
@@ -143,7 +162,7 @@ func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, cha
 		return nil, "", errors.BadRequest("amount must be positive")
 	}
 	if channel == "" {
-		channel = "mock"
+		channel = ChannelMock
 	}
 	p := &Payment{
 		ID:         idgen.Next(),
@@ -159,8 +178,14 @@ func (uc *PaymentUseCase) Create(ctx context.Context, orderID, userID int64, cha
 		uc.log.WithContext(ctx).Errorf("save payment: %v", err)
 		return nil, "", errors.Internal("payment operation failed, try later")
 	}
+	// 渠道预下单：拉起参数由渠道适配器生成（mock 返回 mock://pay/{id}，真实渠道返回其拉起参数）
+	params, err := uc.providerFor(channel).Prepay(ctx, p)
+	if err != nil {
+		uc.log.WithContext(ctx).Errorf("prepay via channel %s for payment %d: %v", channel, p.ID, err)
+		return nil, "", errors.PaymentFailed("payment channel %s unavailable: %v", channel, err)
+	}
 	uc.log.WithContext(ctx).Infof("payment created(pending), id=%d order=%d amount=%d channel=%s", p.ID, orderID, amountCent, channel)
-	return p, fmt.Sprintf("mock://pay/%d", p.ID), nil
+	return p, params, nil
 }
 
 // MockConfirm 模拟支付渠道回调：mock 渠道支付单由待支付置为成功，成功后经 gRPC 回调
@@ -170,7 +195,7 @@ func (uc *PaymentUseCase) MockConfirm(ctx context.Context, id int64) (*Payment, 
 	if err != nil {
 		return nil, errors.PaymentFailed("payment %d not found", id)
 	}
-	if p.Channel != "mock" {
+	if p.Channel != ChannelMock {
 		return nil, errors.PaymentFailed("payment %d channel %s does not support mock confirm", id, p.Channel)
 	}
 	switch p.Status {
@@ -283,6 +308,12 @@ func (uc *PaymentUseCase) Refund(ctx context.Context, id int64, refundAmountCent
 		uc.log.WithContext(ctx).Errorf("save refund record for payment %d: %v", id, err)
 		return nil, errors.Internal("payment operation failed, try later")
 	}
+	// 先渠道执行、后本地记账：渠道拒绝时台账未动，避免已扣台账无法回滚的不一致
+	if err := uc.providerFor(p.Channel).ExecuteRefund(ctx, p, r); err != nil {
+		_ = uc.repo.UpdateRefundStatus(ctx, r.ID, RefundStatusFailed)
+		uc.log.WithContext(ctx).Errorf("execute refund %d on channel %s for payment %d: %v", r.ID, p.Channel, id, err)
+		return nil, errors.PaymentFailed("payment %d refund rejected by channel", id)
+	}
 	// 原子扣减：单条 UPDATE 完成累计校验 + 退满置已退款，并发部分退款不会超退
 	applied, err := uc.repo.ApplyRefund(ctx, id, refundAmountCent)
 	if err != nil {
@@ -291,7 +322,8 @@ func (uc *PaymentUseCase) Refund(ctx context.Context, id int64, refundAmountCent
 		return nil, errors.Internal("payment operation failed, try later")
 	}
 	if !applied {
-		// 并发竞争失败（已被并发退款占满）：流水记失败，可追溯
+		// 并发竞争失败（已被并发退款占满）：渠道已受理但本地超额，流水记失败待人工对账
+		uc.log.WithContext(ctx).Errorf("refund %d for payment %d lost concurrent race after channel accepted, manual reconcile needed", r.ID, id)
 		_ = uc.repo.UpdateRefundStatus(ctx, r.ID, RefundStatusFailed)
 		return nil, errors.PaymentFailed("payment %d refundable amount exhausted by concurrent operation", id)
 	}

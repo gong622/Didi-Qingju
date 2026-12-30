@@ -65,4 +65,5 @@ message Auth {
   string secret = 1;         // JWT 签名密钥
   int64 expire_seconds = 2;  // token 有效期（秒）
   string issuer = 3;
+  string internal_token = 4; // 服务间 gRPC 内部凭证（为空=旧信任模式，仅同机内网直连）
 }

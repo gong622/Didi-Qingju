@@ -16,6 +16,8 @@ data:
     debug: false
 
 auth:
+  # 服务间 gRPC 内部凭证（各服务须一致；置空回退旧信任模式，仅限同机内网）
+  internal_token: "qingju-internal-dev-change-me"
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"

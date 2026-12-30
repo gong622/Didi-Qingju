@@ -10,6 +10,19 @@ message Bootstrap {
   Data data = 2;
   Auth auth = 3;
   Clients clients = 4; // 依赖的其他服务 gRPC 地址（按需填写）
+  Payment payment = 5; // 支付渠道配置
+}
+
+// Payment 支付渠道配置（渠道适配器注册依据；wechat 为空=未接入，走 mock 兜底）
+message Payment {
+  message Wechat {
+    string app_id = 1;     // 公众号/小程序 AppID
+    string mch_id = 2;     // 商户号
+    string api_v3_key = 3; // APIv3 密钥
+    string notify_url = 4; // 支付结果异步通知地址
+    string base_url = 5;   // API 地址（为空用官方默认，测试可覆盖）
+  }
+  Wechat wechat = 1;
 }
 
 // Clients 服务间 gRPC 依赖地址
@@ -56,4 +69,5 @@ message Auth {
   string secret = 1;         // JWT 签名密钥
   int64 expire_seconds = 2;  // token 有效期（秒）
   string issuer = 3;
+  string internal_token = 4; // 服务间 gRPC 内部凭证（为空=旧信任模式，仅同机内网直连）
 }

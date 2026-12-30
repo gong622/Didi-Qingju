@@ -69,7 +69,7 @@ make run SVC=user-service   # HTTP 8100 / gRPC 9100，健康检查 /healthz
 关键架构约定（详情见 README 对应章节）：
 
 - 服务端口：HTTP 8100~8107 / gRPC 9100~9107 / 每服务独立数据库 `qingju_*`（表见 README）。
-- 服务间通信统一 gRPC：biz 层定义客户端接口，data 层实现，地址来自 `configs` 的 `clients` 段，**空地址=未启用自动降级**；内网调用免鉴权（`pkg/auth.InternalGRPCSkip`）。
+- 服务间通信统一 gRPC：biz 层定义客户端接口，data 层实现，地址来自 `configs` 的 `clients` 段，**空地址=未启用自动降级**；内部凭证校验（`pkg/auth.InternalGRPCSkipWithToken`，各服务 `auth.internal_token` 须一致；置空回退免鉴权）。
 - 配置分层：`config.yaml` 基础 + `config.<APP_ENV>.yaml` 增量覆盖。
 - 跨服务编排现状：order-service 开单/还车联动 bike-service 与 payment-service；ai-service 以 Function Calling 查询各业务服务。
 

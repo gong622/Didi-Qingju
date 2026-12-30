@@ -12,6 +12,7 @@ import (
 	"github.com/go-kratos/kratos/v2/config"
 	"github.com/go-kratos/kratos/v2/log"
 	"qingju-bike/pkg/configx"
+	"qingju-bike/pkg/grpcx"
 
 	"qingju-bike/app/location-service/internal/biz"
 	"qingju-bike/app/location-service/internal/conf"
@@ -40,7 +41,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	if err := c.Load(); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
@@ -69,6 +70,9 @@ func main() {
 		panic(err)
 	}
 
+	// 服务间 gRPC 内部凭证：须在创建任何 gRPC 客户端前设置（仅首次生效）
+	grpcx.SetInternalToken(bc.Auth.GetInternalToken())
+
 	dataLayer, cleanup, err := data.NewData(bc.Data, logger)
 	if err != nil {
 		panic(err)
@@ -86,7 +90,7 @@ func main() {
 		}
 	}
 	batcher := biz.NewBatcher(batchCfg, repo.SaveBatch, logger)
-	defer batcher.Close()
+	defer func() { _ = batcher.Close() }()
 
 	// 轨迹写入通道：Kafka 启用时走削峰链路（发布失败降级回 batcher），否则直连
 	sink := batcher
@@ -99,13 +103,13 @@ func main() {
 			if err != nil {
 				panic(err)
 			}
-			defer producer.Close()
+			defer func() { _ = producer.Close() }()
 			consumer, err := pkgkafka.NewConsumer(pkgkafka.Config{Enable: true, Brokers: bc.Kafka.Brokers}, "location-service", data.LocationTopic)
 			if err != nil {
 				panic(err)
 			}
 			if consumer != nil {
-				defer consumer.Close()
+				defer func() { _ = consumer.Close() }()
 			}
 			consumeCtx, cancelConsume := context.WithCancel(context.Background())
 			defer cancelConsume()

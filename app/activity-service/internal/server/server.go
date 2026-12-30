@@ -79,6 +79,6 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 		}
 	}
 	mws = append(mws, pkgauth.ServerMiddleware(authOpts,
-		pkgauth.CombineSkip(skip, pkgauth.InternalGRPCSkip())))
+		pkgauth.CombineSkip(skip, pkgauth.InternalGRPCSkipWithToken(authC.GetInternalToken()))))
 	return middleware.Chain(mws...)
 }

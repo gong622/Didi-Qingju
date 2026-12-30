@@ -28,6 +28,8 @@ data:
     topic: "bike/lock/+/status"
 
 auth:
+  # 服务间 gRPC 内部凭证（各服务须一致；置空回退旧信任模式，仅限同机内网）
+  internal_token: "qingju-internal-dev-change-me"
   secret: "qingju-user-secret-change-me"  # 与 user-service 保持一致，同一套 token 全仓通用
   expire_seconds: 86400
   issuer: "qingju-bike"
