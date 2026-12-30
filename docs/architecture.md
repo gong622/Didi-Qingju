@@ -23,7 +23,7 @@ nginx 统一网关 (deploy/docker/nginx/nginx.conf)
         │
 智能锁 ── MQTT (EMQX) ──────────→ bike-service（锁状态消费）
         │
-服务间（gRPC，内网免鉴权 pkg/auth.InternalGRPCSkip）
+服务间（gRPC，内部凭证校验 pkg/auth.InternalGRPCSkipWithToken，空 token 回退免鉴权）
         order → bike / payment（骑行编排）
         order → activity（优惠券/骑行卡权益）
         payment → order / activity（支付回调分发）
@@ -49,7 +49,7 @@ nginx 统一网关 (deploy/docker/nginx/nginx.conf)
 ## 3. 通信契约
 
 - **对外 HTTP**：RESTful，路径由 proto 的 `google.api.http` 注解生成；统一响应与分页在 `api/common/v1/common.proto`；统一错误码在 `pkg/errors/`。
-- **服务间 gRPC**：biz 层定义客户端接口，data 层 `kratos grpc.DialInsecure` 实现（`app/<svc>/internal/data/grpc.go`）；内网调用免鉴权。
+- **服务间 gRPC**：biz 层定义客户端接口，data 层 `kratos grpc.DialInsecure` 实现（`app/<svc>/internal/data/grpc.go`）；内部凭证校验（`auth.internal_token` 一致才放行，空回退免鉴权）。
 - **异步**：MQTT（EMQX）承接智能锁状态上报 → bike-service；Kafka 为弱依赖封装（location 轨迹批量通道，未部署不影响启动）。
 - **新增跨服务依赖模式**：目标服务 proto 加 RPC → 依赖方 `internal/data/grpc.go` 加客户端 → biz 层注入接口 → `clients` 段填地址。
 

@@ -1,4 +1,4 @@
-// 客户端出站中间件：超时兜底 + 连接级失败重试。
+// 客户端出站中间件：超时兜底 + 连接级失败重试 + 服务间内部凭证注入。
 package middleware
 
 import (
@@ -8,6 +8,9 @@ import (
 
 	kratoserr "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/middleware"
+	"github.com/go-kratos/kratos/v2/transport"
+
+	pkgauth "qingju-bike/pkg/auth"
 )
 
 // ClientTimeout 出站调用超时兜底：ctx 尚无 deadline 时注入默认超时，
@@ -58,4 +61,19 @@ func isUnavailable(err error) bool {
 		return false
 	}
 	return kratoserr.FromError(err).Code == 503
+}
+
+// ClientInternalToken 服务间 gRPC 出站注入内部凭证 metadata：
+// token 非空时每个出站请求附带 x-internal-token，与对端 InternalGRPCSkipWithToken 配对校验。
+func ClientInternalToken(token string) middleware.Middleware {
+	return func(handler middleware.Handler) middleware.Handler {
+		return func(ctx context.Context, req interface{}) (interface{}, error) {
+			if token != "" {
+				if tr, ok := transport.FromClientContext(ctx); ok {
+					tr.RequestHeader().Set(pkgauth.MetadataInternalToken, token)
+				}
+			}
+			return handler(ctx, req)
+		}
+	}
 }

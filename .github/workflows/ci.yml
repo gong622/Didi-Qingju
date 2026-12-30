@@ -22,6 +22,11 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
+      - name: golangci-lint（v2，.golangci.yml 为 v2 schema）
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+
       - name: 生成 proto 代码（生成物已 gitignore，克隆后必须先生成）
         run: |
           protoc --version || { sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler; }
@@ -48,10 +53,11 @@ jobs:
         run: go test -race ./...
 
       - name: coverage gate
-        # 门槛 15% 为当前基线，后续每次迭代只升不降
+        # 排除 conf.pb.go 生成物后计算业务语句覆盖率；门槛 15% 为基线，只升不降
         run: |
           go test -coverpkg=./app/... -coverprofile=coverage.out ./...
-          total=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')
+          grep -v 'conf.pb.go' coverage.out > coverage.filtered.out
+          total=$(go tool cover -func=coverage.filtered.out | awk '/^total:/ {gsub("%", "", $3); print $3}')
           echo "app statement coverage: ${total}%"
           awk -v t="$total" 'BEGIN { exit (t >= 15 ? 0 : 1) }' || {
             echo "coverage ${total}% is below the 15% floor"

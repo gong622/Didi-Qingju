@@ -14,14 +14,7 @@ import (
 // 运营区围栏策略：以每个还车点为中心生成圆形围栏（半径见下），不再单独维护大围栏
 const parkPointFenceRadiusM = 500
 
-// 围栏：circle(centerLat, centerLng, radiusM) / rect(minLat, minLng, maxLat, maxLng)
-// 历史大围栏已停用（deploy/sql/bike/0002），种子阶段围栏统一按还车点生成
-type fenceSeed struct {
-	Name                           string
-	FenceType                      string
-	CenterLat, CenterLng, RadiusM  float64
-	MinLat, MinLng, MaxLat, MaxLng float64
-}
+// 围栏按还车点生成（历史大围栏已停用，见 deploy/sql/bike-service/0002 迁移）
 
 // fenceSeeds 由 parkPointSeeds 派生：id = 100 + 还车点序号，见 seedFences
 

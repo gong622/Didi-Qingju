@@ -42,12 +42,12 @@ bike-service 负责车辆域：扫码查车、车辆状态上报（gRPC 与 MQTT
 
 ## 4. 数据模型
 
-库 `qingju_bike`。表由 GORM AutoMigrate 创建；**本服务是全仓唯一有正式迁移 SQL 的服务**，位置 `deploy/sql/bike/`（内容为运营配置数据的幂等迁移，非建表 DDL）：
+库 `qingju_bike`。表由 GORM AutoMigrate 创建；**本服务是全仓唯一有正式迁移 SQL 的服务**，位置 `deploy/sql/bike-service/`（内容为运营配置数据的幂等迁移，非建表 DDL）：
 
 - **bikes**（`data/data.go` `BikePO`）：`id`(主键)、`bike_no`(uniqueIndex, size:32)、`status`(int32)、`battery`(float64)、`latitude`、`longitude`、`updated_at`。
 - **operation_fences**（`data/operation.go` `OperationFencePO`）：`id`、`name`、`fence_type`(circle/rect)、`center_lat`/`center_lng`/`radius_m`（圆形）、`min_lat`/`min_lng`/`max_lat`/`max_lng`（矩形）、`status`。
 - **park_points**（`data/operation.go` `ParkPointPO`）：`id`、`name`、`latitude`、`longitude`、`radius_m`、`status`。
-- 迁移 SQL：`deploy/sql/bike/0001_add_zoo_area_fences_parkpoints.{up,down}.sql`（动物园商圈补充围栏 id 4/5 与还车点 id 9-13）、`0002_fences_per_park_point.{up,down}.sql`（停用原 5 个大围栏，改为以每个还车点为中心的 13 个 500 米圆形围栏 id 101-113）。另维护 Redis GEO 集合 `bike:geo:v1`（member=bike_no）。
+- 迁移 SQL：`deploy/sql/bike-service/0001_add_zoo_area_fences_parkpoints.{up,down}.sql`（动物园商圈补充围栏 id 4/5 与还车点 id 9-13）、`0002_fences_per_park_point.{up,down}.sql`（停用原 5 个大围栏，改为以每个还车点为中心的 13 个 500 米圆形围栏 id 101-113）。另维护 Redis GEO 集合 `bike:geo:v1`（member=bike_no）。
 
 ## 5. 依赖关系
 

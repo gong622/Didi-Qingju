@@ -320,7 +320,7 @@ func IsHolidayRate(start time.Time) bool {
 // CalculateFee 按开锁时刻档位与骑行时长计费（分）：起步含 base 分钟，超出向上取整到计费周期，封顶
 func CalculateFee(start time.Time, minutes int64) int64 {
 	plan := CurrentFeePlan()
-	var baseFee, capCent int64 = plan.WeekdayBaseFeeCent, plan.WeekdayCapCent
+	var baseFee, capCent = plan.WeekdayBaseFeeCent, plan.WeekdayCapCent
 	if IsHolidayRate(start) {
 		baseFee, capCent = plan.HolidayBaseFeeCent, plan.HolidayCapCent
 	}

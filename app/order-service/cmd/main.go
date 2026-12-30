@@ -12,6 +12,7 @@ import (
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/transport"
 	"qingju-bike/pkg/configx"
+	"qingju-bike/pkg/grpcx"
 
 	"qingju-bike/app/order-service/internal/biz"
 	"qingju-bike/app/order-service/internal/conf"
@@ -39,7 +40,7 @@ func loadConfig() (*conf.Bootstrap, error) {
 		sources = append(sources, configx.NewFileSource(overlay))
 	}
 	c := config.New(config.WithSource(sources...))
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	if err := c.Load(); err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
@@ -67,6 +68,9 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+
+	// 服务间 gRPC 内部凭证：须在创建任何 gRPC 客户端前设置（仅首次生效）
+	grpcx.SetInternalToken(bc.Auth.GetInternalToken())
 
 	dataLayer, cleanup, err := data.NewData(bc.Data, logger)
 	if err != nil {

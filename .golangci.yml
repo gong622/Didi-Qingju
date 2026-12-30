@@ -1,23 +1,28 @@
-# golangci-lint 最小配置：默认 linter 集（errcheck/gosimple/govet/ineffassign/staticcheck/unused）
+# golangci-lint v2 最小配置：默认 linter 集（errcheck/gosimple/govet/ineffassign/staticcheck/unused）
 # 过严项显式关闭，避免历史代码一次性全红；后续逐步收紧。
+version: "2"
+
 run:
   timeout: 5m
-  skip-dirs:
-    - third_party
-    - api # proto 生成物
 
-linters-settings:
-  errcheck:
-    # MQTT/日志类忽略写返回值在业务里可接受，先排除 fmt 类
-    exclude-functions:
-      - (fmt.Fprint)
-      - (fmt.Fprintf)
-      - (fmt.Fprintln)
+linters:
+  default: standard
+  settings:
+    errcheck:
+      # MQTT/日志类忽略写返回值在业务里可接受，先排除 fmt 类
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+  exclusions:
+    paths:
+      - third_party
+      - api # proto 生成物
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
 
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck

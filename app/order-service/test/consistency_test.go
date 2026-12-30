@@ -23,9 +23,10 @@ func (r *racingOrderRepo) UpdateWithStatusCheck(ctx context.Context, o *biz.Orde
 		r.finishRace = false
 		other := *o
 		other.Status = biz.OrderStatusFinished
-		r.memoryOrderRepo.Update(ctx, &other)
+		r.Update(ctx, &other)
 	}
-	return r.memoryOrderRepo.UpdateWithStatusCheck(ctx, o, fromStatus)
+	// 显式委托内层实现：去掉嵌入选择器会变成无限递归
+	return r.memoryOrderRepo.UpdateWithStatusCheck(ctx, o, fromStatus) //nolint:staticcheck // SA5007/QF1008 误报，见上
 }
 
 func (r *racingOrderRepo) UpdateWithPayStatusCheck(ctx context.Context, o *biz.Order, fromStatus int32) (bool, error) {
@@ -33,9 +34,9 @@ func (r *racingOrderRepo) UpdateWithPayStatusCheck(ctx context.Context, o *biz.O
 		r.payRace = false
 		other := *o
 		other.PayStatus = biz.OrderPayStatusPaid
-		r.memoryOrderRepo.Update(ctx, &other)
+		r.Update(ctx, &other)
 	}
-	return r.memoryOrderRepo.UpdateWithPayStatusCheck(ctx, o, fromStatus)
+	return r.memoryOrderRepo.UpdateWithPayStatusCheck(ctx, o, fromStatus) //nolint:staticcheck // SA5007/QF1008 误报，见上
 }
 
 func newConsistencyFixture() (*memoryOrderRepo, *fakeBikeClient, *fakePaymentClient) {

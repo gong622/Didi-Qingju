@@ -38,7 +38,7 @@ func (c *WechatClient) Code2Session(ctx context.Context, code string) (string, e
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var sess wxSession
 	if err := json.NewDecoder(resp.Body).Decode(&sess); err != nil {
 		return "", err

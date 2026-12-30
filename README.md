@@ -129,7 +129,7 @@ C 端智能客服/骑行助手：小程序「我的 → AI 骑行助手」对话
 - 开单前经 gRPC 调 bike-service 校验车辆存在且可骑行，成功后通知其置为「骑行中」
 - 还车后经 gRPC 通知 bike-service 恢复「可骑行」，并调 payment-service 自动创建支付单（mock 渠道）
 
-鉴权约定：HTTP 面向用户需 `Authorization: Bearer <JWT>`；**服务间 gRPC 内网调用免鉴权**（`pkg/auth.InternalGRPCSkip`）。
+鉴权约定：HTTP 面向用户需 `Authorization: Bearer <JWT>`；服务间 gRPC 内网调用走内部凭证：各服务 `auth.internal_token` 配置一致时，出站自动携带 `x-internal-token`、服务端校验匹配才放行（`pkg/auth.InternalGRPCSkipWithToken`），置空回退旧免鉴权信任模式。
 
 ```yaml
 # app/order-service/configs/config.yaml

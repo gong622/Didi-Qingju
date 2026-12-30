@@ -86,7 +86,7 @@ func chain(logger log.Logger, authC *conf.Auth) middleware.Middleware {
 		authOpts.Expire = time.Duration(authC.ExpireSeconds) * time.Second
 	}
 	mws = append(mws, pkgauth.ServerMiddleware(authOpts,
-		pkgauth.CombineSkip(pkgauth.InternalGRPCSkip(), func(ctx context.Context, operation string) bool {
+		pkgauth.CombineSkip(pkgauth.InternalGRPCSkipWithToken(authC.GetInternalToken()), func(ctx context.Context, operation string) bool {
 			return publicOperations[operation]
 		})))
 	return middleware.Chain(mws...)

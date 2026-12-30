@@ -22,6 +22,8 @@ data:
     pool_size: 10
 
 auth:
+  # 服务间 gRPC 内部凭证（各服务须一致；置空回退旧信任模式，仅限同机内网）
+  internal_token: "qingju-internal-dev-change-me"
   secret: "qingju-user-secret-change-me"
   expire_seconds: 86400
   issuer: "qingju-bike"
@@ -30,3 +32,12 @@ auth:
 clients:
   order_addr: "127.0.0.1:9102"
   activity_addr: "127.0.0.1:9106" # 购卡支付成功回调激活骑行卡
+
+# 支付渠道配置：wechat 段为空表示微信渠道未接入（预下单/退款快速失败，仍可用 mock 渠道）
+payment:
+  wechat:
+    app_id: ""
+    mch_id: ""
+    api_v3_key: ""
+    notify_url: ""
+    base_url: "" # 为空用官方默认地址，测试可指向本地 httptest
