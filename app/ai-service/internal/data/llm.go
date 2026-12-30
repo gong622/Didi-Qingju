@@ -103,7 +103,7 @@ func (c *openaiClient) ChatCompletion(ctx context.Context, req *biz.LLMRequest) 
 	if err != nil {
 		return nil, fmt.Errorf("llm request: %w", err)
 	}
-	defer httpResp.Body.Close()
+	defer func() { _ = httpResp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(httpResp.Body, 4<<20))
 	if err != nil {
 		return nil, fmt.Errorf("read llm response: %w", err)

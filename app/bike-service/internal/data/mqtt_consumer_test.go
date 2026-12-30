@@ -106,3 +106,34 @@ func TestOnMessageFallsBackToTopic(t *testing.T) {
 		t.Errorf("status/lat/lng = %d/%v/%v, want 1/1.5/2.5", r.lastStatus, r.lastLat, r.lastLng)
 	}
 }
+
+// 非法 payload（坏 JSON）必须跳过且不触发业务上报，消费循环不中断
+func TestOnMessageInvalidPayloadSkipsReport(t *testing.T) {
+	r := &memoryReporter{}
+	m := &MQTTConsumer{reporter: r, log: testLogHelper()}
+	m.onMessage(nil, &fakeMessage{topic: "bike/lock/B3001/status", payload: []byte("not-json")})
+	m.onMessage(nil, &fakeMessage{topic: "bike/lock/B3001/status", payload: []byte(`[1,2,3]`)})
+	if r.lastBikeNo != "" {
+		t.Errorf("reporter must not be called on invalid payload, got bike %s", r.lastBikeNo)
+	}
+}
+
+// 无 bike_no 且 topic 不可提取时跳过上报
+func TestOnMessageNoBikeNoSkipsReport(t *testing.T) {
+	r := &memoryReporter{}
+	m := &MQTTConsumer{reporter: r, log: testLogHelper()}
+	m.onMessage(nil, &fakeMessage{topic: "unknown/topic", payload: []byte(`{"status":1}`)})
+	if r.lastBikeNo != "" {
+		t.Errorf("reporter must not be called without bike_no, got bike %s", r.lastBikeNo)
+	}
+}
+
+// 上报失败只记日志，不 panic、不影响后续消息处理
+func TestOnMessageReporterErrorNotFatal(t *testing.T) {
+	r := &memoryReporter{err: context.DeadlineExceeded}
+	m := &MQTTConsumer{reporter: r, log: testLogHelper()}
+	m.onMessage(nil, &fakeMessage{topic: "bike/lock/B3002/status", payload: []byte(`{"bike_no":"B3002","status":1}`)})
+	if r.lastBikeNo != "B3002" {
+		t.Errorf("reporter should be called once, got bike %q", r.lastBikeNo)
+	}
+}

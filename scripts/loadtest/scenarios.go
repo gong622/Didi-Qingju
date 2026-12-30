@@ -76,7 +76,7 @@ func login(cfg clientConfig, phone, password string, client *http.Client) (strin
 	if err != nil {
 		fatal("login request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		fatal("login status %d: %s", resp.StatusCode, string(data))
