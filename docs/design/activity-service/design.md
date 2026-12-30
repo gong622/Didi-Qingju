@@ -9,18 +9,18 @@ activity-service（HTTP :8106 / gRPC :9106，kratos 应用名 `activity-service`
 
 来自 `api/activity/v1/activity.proto`，service 名 `ActivityService`（按 proto 顺序）：
 
-| RPC 名 | HTTP | 说明 |
-| --- | --- | --- |
-| CreateCoupon | POST /api/v1/coupons | 创建优惠券模板（运营侧）：抵扣金额/门槛/领取后有效天数/库存 |
-| ListCoupons | GET /api/v1/coupons | 优惠券列表（分页，免 JWT 浏览） |
-| ClaimCoupon | POST /api/v1/coupons/{coupon_id}/claim | 用户领取：CAS 扣库存防超发，生成待使用用户券 |
-| ListUserCoupons | GET /api/v1/users/{user_id}/coupons | 用户持有优惠券（分页） |
-| UseCoupon | POST /api/v1/user-coupons/{user_coupon_id}/use | 核销（order-service 结算经 gRPC 调用）：校验归属/状态/有效期/门槛/面额，CAS 置已使用 |
-| ListRideCardProducts | GET /api/v1/ride-cards | 骑行卡套餐售卖列表（免 JWT，仅返回在售） |
-| PurchaseRideCard | POST /api/v1/ride-cards/{product_id}/purchase | 购买：建购卡单（待支付）并经 payment-service 建支付单，返回 payment_id |
-| ListUserRideCards | GET /api/v1/users/{user_id}/ride-cards | 用户持有骑行卡（过期状态惰性计算展示，不改库） |
-| ConfirmCardPaid | 无（仅 gRPC） | 购卡支付成功回调（payment-service 调用）：CAS 置购卡单已支付并激活骑行卡，幂等 |
-| ApplyRideCardBenefit | 无（仅 gRPC） | 结算应用骑行卡权益（order-service 调用）：选卡+算抵扣+原子扣次 |
+| RPC 名                | HTTP                                           | 说明                                                       |
+|----------------------|------------------------------------------------|----------------------------------------------------------|
+| CreateCoupon         | POST /api/v1/coupons                           | 创建优惠券模板（运营侧）：抵扣金额/门槛/领取后有效天数/库存                          |
+| ListCoupons          | GET /api/v1/coupons                            | 优惠券列表（分页，免 JWT 浏览）                                       |
+| ClaimCoupon          | POST /api/v1/coupons/{coupon_id}/claim         | 用户领取：CAS 扣库存防超发，生成待使用用户券                                 |
+| ListUserCoupons      | GET /api/v1/users/{user_id}/coupons            | 用户持有优惠券（分页）                                              |
+| UseCoupon            | POST /api/v1/user-coupons/{user_coupon_id}/use | 核销（order-service 结算经 gRPC 调用）：校验归属/状态/有效期/门槛/面额，CAS 置已使用 |
+| ListRideCardProducts | GET /api/v1/ride-cards                         | 骑行卡套餐售卖列表（免 JWT，仅返回在售）                                   |
+| PurchaseRideCard     | POST /api/v1/ride-cards/{product_id}/purchase  | 购买：建购卡单（待支付）并经 payment-service 建支付单，返回 payment_id        |
+| ListUserRideCards    | GET /api/v1/users/{user_id}/ride-cards         | 用户持有骑行卡（过期状态惰性计算展示，不改库）                                  |
+| ConfirmCardPaid      | 无（仅 gRPC）                                      | 购卡支付成功回调（payment-service 调用）：CAS 置购卡单已支付并激活骑行卡，幂等        |
+| ApplyRideCardBenefit | 无（仅 gRPC）                                      | 结算应用骑行卡权益（order-service 调用）：选卡+算抵扣+原子扣次                  |
 
 关键字段：`Coupon`（amount_cent 抵扣、threshold_cent 门槛、valid_days、stock）；`RideCardProduct`（code 唯一编码 monthly/weekly_count/single、ride_count 0=不限次、free_minutes 免费时长、overtime_discount_pct 超时折扣）；`ApplyRideCardBenefitRequest`（minutes 骑行时长、fee_cent 无卡计费、fee_free_cent 免费时长节点计费）。
 
@@ -54,11 +54,11 @@ kratos 单体分层（目录 `app/activity-service/`）：
 
 **下游（客户端实现在 `internal/data/grpc.go`）**：
 
-| 依赖 | 地址 | 用途 | 失败策略 |
-| --- | --- | --- | --- |
-| MySQL `qingju_activity` | `127.0.0.1:3306` | coupons / user_coupons / ride_card_products / card_orders / user_ride_cards | 强依赖 |
-| payment-service gRPC | `127.0.0.1:9103`（`payment_addr`） | 购卡建支付单（biz_type=ride_card） | 弱依赖，未配置时购卡直接报错 |
-| Redis | `127.0.0.1:6379` db 6（配置段存在） | 营销服务当前不直接依赖 Redis（`NewData` 未使用） | 待确认 |
+| 依赖                      | 地址                               | 用途                                                                          | 失败策略           |
+|-------------------------|----------------------------------|-----------------------------------------------------------------------------|----------------|
+| MySQL `qingju_activity` | `127.0.0.1:3306`                 | coupons / user_coupons / ride_card_products / card_orders / user_ride_cards | 强依赖            |
+| payment-service gRPC    | `127.0.0.1:9103`（`payment_addr`） | 购卡建支付单（biz_type=ride_card）                                                  | 弱依赖，未配置时购卡直接报错 |
+| Redis                   | `127.0.0.1:6379` db 6（配置段存在）     | 营销服务当前不直接依赖 Redis（`NewData` 未使用）                                            | 待确认            |
 
 **上游（经 Grep 各服务 configs 与 `internal/data/grpc.go` 确认）**：
 
