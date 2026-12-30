@@ -23,7 +23,10 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: 生成 proto 代码（生成物已 gitignore，克隆后必须先生成）
-        run: bash scripts/proto-gen.sh
+        run: |
+          protoc --version || { sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler; }
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          bash scripts/proto-gen.sh
 
       - name: gofmt 检查（列出未格式化文件即失败）
         run: |
