@@ -62,8 +62,8 @@ func NewGRPCServer(c *conf.Server, authC *conf.Auth, svc *service.BikeService, l
 // 登录前也需要在首页地图展示运营范围。
 // kratos HTTP 的 operation 是路径模板，gRPC 是完整方法名，两套都登记。
 var publicOperations = map[string]bool{
-	"/api/v1/operation/fences":                     true,
-	"/api/v1/operation/park-points":                true,
+	"/api/v1/operation/fences":      true,
+	"/api/v1/operation/park-points": true,
 	// 附近车辆同属公开数据：登录前首页需展示可骑车辆，扫码开锁才要求登录
 	"/api/v1/bikes/nearby":                         true,
 	"/api.bike.v1.BikeService/GetNearbyBikes":      true,

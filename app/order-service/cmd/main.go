@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/config"
-	"qingju-bike/pkg/configx"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/transport"
+	"qingju-bike/pkg/configx"
 
 	"qingju-bike/app/order-service/internal/biz"
 	"qingju-bike/app/order-service/internal/conf"

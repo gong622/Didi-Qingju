@@ -39,13 +39,13 @@ type Order struct {
 	StartTime       time.Time
 	EndTime         time.Time
 	DurationMinutes int64
-	FeeCent         int64       // 计费金额（分，券/卡抵扣前）
-	DiscountCent    int64       // 优惠券/骑行卡抵扣金额（分，0=无抵扣）
-	UserCouponID    int64       // 使用的用户券 ID（0=未用券）
-	RideCardID      int64       // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
-	HandlingFeeCent int64       // 挪车费（分，强制还车时收取，0=正常还车）
-	PayStatus       int32       // 0=待支付 1=已支付
-	PaymentID       int64       // 关联支付单 ID（未创建时为 0）
+	FeeCent         int64 // 计费金额（分，券/卡抵扣前）
+	DiscountCent    int64 // 优惠券/骑行卡抵扣金额（分，0=无抵扣）
+	UserCouponID    int64 // 使用的用户券 ID（0=未用券）
+	RideCardID      int64 // 使用的用户骑行卡 ID（0=未用卡；与优惠券互斥）
+	HandlingFeeCent int64 // 挪车费（分，强制还车时收取，0=正常还车）
+	PayStatus       int32 // 0=待支付 1=已支付
+	PaymentID       int64 // 关联支付单 ID（未创建时为 0）
 }
 
 // RideFeeParams 骑行卡权益计算的订单档位计费参数（分/分钟）。
